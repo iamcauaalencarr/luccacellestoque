@@ -308,6 +308,7 @@ export function ReservationSheet({
                     min="0"
                     max={device.price}
                     value={depositAmount}
+                    onWheel={(e) => e.currentTarget.blur()}
                     onChange={(e) => setDepositAmount(e.target.value)}
                     placeholder="0,00"
                     className="w-full min-h-[46px] px-3.5 rounded-xl bg-[#09090B] border border-[#26262E] text-white font-mono-tabular placeholder:text-zinc-600 text-base sm:text-sm focus:outline-none focus:border-[#D4AF37]"

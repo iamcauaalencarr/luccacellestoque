@@ -1282,6 +1282,7 @@ export function SettingsView({
                       min={0}
                       max={SCHEMA_LIMITS.WARRANTY_DAYS_MAX}
                       value={draft.warrantyDaysLacrado}
+                      onWheel={(e) => e.currentTarget.blur()}
                       onChange={(e) =>
                         setDraft((prev) => ({
                           ...prev,
@@ -1302,6 +1303,7 @@ export function SettingsView({
                       min={0}
                       max={SCHEMA_LIMITS.WARRANTY_DAYS_MAX}
                       value={draft.warrantyDaysSeminovo}
+                      onWheel={(e) => e.currentTarget.blur()}
                       onChange={(e) =>
                         setDraft((prev) => ({
                           ...prev,
@@ -1503,6 +1505,7 @@ export function SettingsView({
                   min={0}
                   max={SCHEMA_LIMITS.RATE_MAX}
                   value={draft.debitFeePercent ?? 0}
+                  onWheel={(e) => e.currentTarget.blur()}
                   onChange={(e) => {
                     const nextNum = Math.max(
                       0,
@@ -1510,7 +1513,7 @@ export function SettingsView({
                     );
                     setDraft((prev) => ({ ...prev, debitFeePercent: nextNum }));
                   }}
-                  className="w-full min-h-[42px] px-3 rounded-xl bg-[#09090B] border border-[#26262E] text-white font-mono-tabular text-sm focus:outline-none focus:border-[#D4AF37]"
+                  className="w-full min-h-[42px] px-3 rounded-xl bg-[#09090B] border border-[#26262E] text-white font-mono-tabular text-base sm:text-sm focus:outline-none focus:border-[#D4AF37]"
                 />
               </div>
             </div>
@@ -1598,6 +1601,7 @@ export function SettingsView({
                       min={0}
                       max={SCHEMA_LIMITS.RATE_MAX}
                       value={rateVal}
+                      onWheel={(e) => e.currentTarget.blur()}
                       onChange={(e) => {
                         const nextNum = Math.max(
                           0,

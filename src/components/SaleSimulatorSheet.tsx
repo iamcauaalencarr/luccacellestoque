@@ -425,8 +425,9 @@ export function SaleSimulatorSheet({
                   min="1"
                   max={SCHEMA_LIMITS.PRICE_MAX}
                   value={devicePriceInput}
+                  onWheel={(e) => e.currentTarget.blur()}
                   onChange={(e) => setDevicePriceInput(e.target.value)}
-                  className="w-full min-h-[42px] px-3 rounded-xl bg-[#121216] border border-[#26262E] text-white font-mono-tabular font-semibold text-sm focus:outline-none focus:border-[#D4AF37]"
+                  className="w-full min-h-[42px] px-3 rounded-xl bg-[#121216] border border-[#26262E] text-white font-mono-tabular font-semibold text-base sm:text-sm focus:outline-none focus:border-[#D4AF37]"
                 />
               </div>
 
@@ -442,9 +443,10 @@ export function SaleSimulatorSheet({
                   min="0"
                   max={afterTradeIn || SCHEMA_LIMITS.PRICE_MAX}
                   value={downPaymentInput}
+                  onWheel={(e) => e.currentTarget.blur()}
                   onChange={(e) => setDownPaymentInput(e.target.value)}
                   placeholder="0,00"
-                  className="w-full min-h-[42px] px-3 rounded-xl bg-[#121216] border border-[#26262E] text-white font-mono-tabular text-sm placeholder:text-zinc-600 focus:outline-none focus:border-[#D4AF37]"
+                  className="w-full min-h-[42px] px-3 rounded-xl bg-[#121216] border border-[#26262E] text-white font-mono-tabular text-base sm:text-sm placeholder:text-zinc-600 focus:outline-none focus:border-[#D4AF37]"
                 />
               </div>
             </div>
@@ -522,9 +524,10 @@ export function SaleSimulatorSheet({
                     min="0"
                     max={grossPrice || SCHEMA_LIMITS.PRICE_MAX}
                     value={tradeInValueInput}
+                    onWheel={(e) => e.currentTarget.blur()}
                     onChange={(e) => setTradeInValueInput(e.target.value)}
                     placeholder="2200"
-                    className="w-full min-h-[42px] px-3 rounded-xl bg-[#121216] border border-[#26262E] text-emerald-400 font-mono-tabular font-semibold text-sm placeholder:text-zinc-600 focus:outline-none focus:border-[#D4AF37]"
+                    className="w-full min-h-[42px] px-3 rounded-xl bg-[#121216] border border-[#26262E] text-emerald-400 font-mono-tabular font-semibold text-base sm:text-sm placeholder:text-zinc-600 focus:outline-none focus:border-[#D4AF37]"
                   />
                 </div>
               </div>

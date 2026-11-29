@@ -632,6 +632,7 @@ export function DeviceFormSheet({
                       min={1}
                       max={100}
                       value={batteryHealth}
+                      onWheel={(e) => e.currentTarget.blur()}
                       onChange={(e) => setBatteryHealth(e.target.value)}
                       className="w-full min-h-[48px] px-3.5 rounded-xl bg-[#09090B] border border-[#26262E] text-white font-mono-tabular text-base sm:text-sm focus:outline-none focus:border-[#D4AF37]"
                       required
