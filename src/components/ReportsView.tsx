@@ -396,7 +396,7 @@ export function ReportsView({
               type="button"
               onClick={() => setSubTab('resumo')}
               className={`min-h-[40px] px-3 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
-                subTab === 'resumo' ? 'bg-white text-black' : 'text-zinc-400 hover:text-white'
+                subTab === 'resumo' ? 'bg-[#D4AF37] text-black' : 'text-zinc-400 hover:text-white'
               }`}
             >
               Vendas & Estoque

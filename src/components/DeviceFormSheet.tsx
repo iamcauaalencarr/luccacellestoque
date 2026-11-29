@@ -15,6 +15,7 @@ import {
   formatStorage,
   formatTitleName,
   getDeviceColorVariants,
+  isAppleModel,
 } from '../utils/formatters';
 import { DeviceThumbnail } from './DeviceThumbnail';
 import { getAppleColorHex, getAppleModelColorSuggestions } from '../utils/appleImages';
@@ -30,13 +31,22 @@ interface DeviceFormSheetProps {
   onError: (message: string) => void;
 }
 
-const QUICK_MODELS = [
+const QUICK_IPHONE_MODELS = [
   'iPhone 13',
   'iPhone 14',
   'iPhone 15',
   'iPhone 15 Pro',
   'iPhone 16',
   'iPhone 16 Pro Max',
+];
+
+const QUICK_ANDROID_MODELS = [
+  'Samsung Galaxy A55',
+  'Samsung Galaxy S24',
+  'Samsung Galaxy S24 Ultra',
+  'Xiaomi Redmi Note 13',
+  'Xiaomi Poco X6 Pro',
+  'Motorola Edge 50',
 ];
 
 const QUICK_COLORS = [
@@ -50,6 +60,17 @@ const QUICK_COLORS = [
   'Titânio Deserto',
 ];
 
+const QUICK_ANDROID_COLORS = [
+  'Preto',
+  'Branco',
+  'Azul',
+  'Verde',
+  'Cinza',
+  'Grafite',
+  'Violeta',
+  'Dourado',
+];
+
 export function DeviceFormSheet({
   open,
   editingDevice,
@@ -60,6 +81,7 @@ export function DeviceFormSheet({
   onError,
 }: DeviceFormSheetProps) {
   const { profile } = useAuth();
+  const [deviceCategory, setDeviceCategory] = useState<'iphone' | 'android'>('iphone');
   const [model, setModel] = useState('');
   const [storageGb, setStorageGb] = useState<number>(settings.defaultStorageGb);
   const [condition, setCondition] = useState<DeviceCondition>(settings.defaultCondition);
@@ -78,13 +100,15 @@ export function DeviceFormSheet({
     if (!open) return;
     const source = editingDevice || duplicateFrom;
     if (source) {
+      const cat = isAppleModel(source.model) ? 'iphone' : 'android';
+      setDeviceCategory(cat);
       setModel(formatDeviceModelName(source.model));
       setStorageGb(source.storageGb);
-      setCondition(source.condition);
-      setBatteryHealth(String(source.batteryHealth));
+      setCondition(cat === 'android' ? 'lacrado' : source.condition);
+      setBatteryHealth(cat === 'android' ? '100' : String(source.batteryHealth));
       setColor(formatTitleName(source.color));
       setColorVariants(
-        source.condition === 'lacrado'
+        cat === 'android' || source.condition === 'lacrado'
           ? getDeviceColorVariants(source)
           : [{ color: formatTitleName(source.color), quantity: 1 }]
       );
@@ -92,6 +116,7 @@ export function DeviceFormSheet({
       setImei(editingDevice ? source.imei || '' : '');
       setNotes(editingDevice ? source.notes || '' : '');
     } else {
+      setDeviceCategory('iphone');
       setModel('');
       setStorageGb(settings.defaultStorageGb);
       setCondition(settings.defaultCondition);
@@ -115,9 +140,22 @@ export function DeviceFormSheet({
 
   if (!open || !profile) return null;
 
+  const handleCategoryChange = (nextCategory: 'iphone' | 'android') => {
+    setDeviceCategory(nextCategory);
+    if (nextCategory === 'android') {
+      handleConditionChange('lacrado');
+      if (model.trim() && isAppleModel(model)) {
+        setModel('');
+      }
+    } else if (model.trim() && !isAppleModel(model)) {
+      setModel('');
+    }
+  };
+
   const handleConditionChange = (next: DeviceCondition) => {
-    setCondition(next);
-    if (next === 'lacrado') {
+    const effective = deviceCategory === 'android' ? 'lacrado' : next;
+    setCondition(effective);
+    if (effective === 'lacrado') {
       setBatteryHealth('100');
       const hasValidVariant = colorVariants.some((v) => v.color.trim().length > 0);
       if (!hasValidVariant && color.trim()) {
@@ -315,34 +353,78 @@ export function DeviceFormSheet({
         </div>
 
         <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0">
-          <div className="flex-1 overflow-y-auto overscroll-contain px-4 sm:px-5 py-4 space-y-4">
-            {/* Condição */}
+          <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 sm:px-5 py-4 space-y-4">
+            {/* Categoria: iPhone ou Android */}
             <div className="space-y-1.5">
-              <span className="block text-xs font-medium text-zinc-400">Condição</span>
+              <span className="block text-xs font-medium text-zinc-400">Categoria</span>
               <div className="grid grid-cols-2 gap-1 p-1 bg-[#09090B] border border-[#26262E] rounded-xl">
                 <button
                   type="button"
-                  onClick={() => handleConditionChange('lacrado')}
-                  className={`min-h-[44px] rounded-lg text-sm font-semibold transition-colors whitespace-nowrap ${
-                    condition === 'lacrado'
-                      ? 'bg-[#D4AF37] text-black'
+                  onClick={() => handleCategoryChange('iphone')}
+                  className={`min-h-[42px] rounded-lg text-sm font-semibold transition-colors whitespace-nowrap ${
+                    deviceCategory === 'iphone'
+                      ? 'bg-[#D4AF37] text-black shadow-sm'
                       : 'text-zinc-400 hover:text-white'
                   }`}
                 >
-                  Lacrado
+                  iPhone
                 </button>
                 <button
                   type="button"
-                  onClick={() => handleConditionChange('seminovo')}
-                  className={`min-h-[44px] rounded-lg text-sm font-semibold transition-colors whitespace-nowrap ${
-                    condition === 'seminovo'
-                      ? 'bg-white text-black'
+                  onClick={() => handleCategoryChange('android')}
+                  className={`min-h-[42px] rounded-lg text-sm font-semibold transition-colors whitespace-nowrap ${
+                    deviceCategory === 'android'
+                      ? 'bg-[#D4AF37] text-black shadow-sm'
                       : 'text-zinc-400 hover:text-white'
                   }`}
                 >
-                  Seminovo
+                  Android (Lacrado)
                 </button>
               </div>
+            </div>
+
+            {/* Condição */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="block text-xs font-medium text-zinc-400">Condição</span>
+                {deviceCategory === 'android' && (
+                  <span className="text-[11px] font-medium text-emerald-400">
+                    Android somente lacrado
+                  </span>
+                )}
+              </div>
+              {deviceCategory === 'android' ? (
+                <div className="p-1 bg-[#09090B] border border-[#26262E] rounded-xl">
+                  <div className="min-h-[44px] rounded-lg bg-[#D4AF37] text-black text-sm font-semibold flex items-center justify-center">
+                    Lacrado (Novo na caixa)
+                  </div>
+                </div>
+              ) : (
+                <div className="grid grid-cols-2 gap-1 p-1 bg-[#09090B] border border-[#26262E] rounded-xl">
+                  <button
+                    type="button"
+                    onClick={() => handleConditionChange('lacrado')}
+                    className={`min-h-[44px] rounded-lg text-sm font-semibold transition-colors whitespace-nowrap ${
+                      condition === 'lacrado'
+                        ? 'bg-[#D4AF37] text-black shadow-sm'
+                        : 'text-zinc-400 hover:text-white'
+                    }`}
+                  >
+                    Lacrado
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleConditionChange('seminovo')}
+                    className={`min-h-[44px] rounded-lg text-sm font-semibold transition-colors whitespace-nowrap ${
+                      condition === 'seminovo'
+                        ? 'bg-[#D4AF37] text-black shadow-sm'
+                        : 'text-zinc-400 hover:text-white'
+                    }`}
+                  >
+                    Seminovo
+                  </button>
+                </div>
+              )}
             </div>
 
             {/* Modelo + Prévia visual + atalhos rápidos */}
@@ -352,7 +434,7 @@ export function DeviceFormSheet({
               </label>
               <div className="flex items-center gap-2.5">
                 <DeviceThumbnail
-                  model={model || 'iPhone'}
+                  model={model || (deviceCategory === 'android' ? 'Android' : 'iPhone')}
                   color={
                     condition === 'lacrado'
                       ? colorVariants.find((v) => v.color.trim().length > 0)?.color
@@ -368,27 +450,33 @@ export function DeviceFormSheet({
                   value={model}
                   onChange={(e) => setModel(e.target.value)}
                   onBlur={() => setModel((prev) => formatDeviceModelName(prev))}
-                  placeholder="Ex: iPhone 15 Pro Max"
+                  placeholder={
+                    deviceCategory === 'android'
+                      ? 'Ex: Samsung Galaxy S24 Ultra'
+                      : 'Ex: iPhone 15 Pro Max'
+                  }
                   className="flex-1 min-w-0 min-h-[48px] px-3.5 rounded-xl bg-[#09090B] border border-[#26262E] text-white placeholder:text-zinc-600 text-base sm:text-sm focus:outline-none focus:border-[#D4AF37]"
                   required
                 />
               </div>
               {!editingDevice && (
                 <div className="flex flex-wrap gap-1.5">
-                  {QUICK_MODELS.map((presetModel) => (
-                    <button
-                      key={presetModel}
-                      type="button"
-                      onClick={() => setModel(presetModel)}
-                      className={`min-h-[34px] px-2.5 rounded-lg text-xs font-medium border transition-colors whitespace-nowrap ${
-                        model === presetModel
-                          ? 'bg-white text-black border-white'
-                          : 'bg-[#09090B] text-zinc-400 border-[#26262E] hover:text-white hover:border-zinc-500'
-                      }`}
-                    >
-                      {presetModel}
-                    </button>
-                  ))}
+                  {(deviceCategory === 'android' ? QUICK_ANDROID_MODELS : QUICK_IPHONE_MODELS).map(
+                    (presetModel) => (
+                      <button
+                        key={presetModel}
+                        type="button"
+                        onClick={() => setModel(presetModel)}
+                        className={`min-h-[34px] px-2.5 rounded-lg text-xs font-medium border transition-colors whitespace-nowrap ${
+                          model === presetModel
+                            ? 'bg-[#D4AF37] text-black border-[#D4AF37] font-semibold'
+                            : 'bg-[#09090B] text-zinc-400 border-[#26262E] hover:text-white hover:border-zinc-500'
+                        }`}
+                      >
+                        {presetModel}
+                      </button>
+                    )
+                  )}
                 </div>
               )}
             </div>
@@ -404,7 +492,7 @@ export function DeviceFormSheet({
                     onClick={() => setStorageGb(gb)}
                     className={`min-h-[44px] px-1 rounded-xl text-xs font-mono-tabular font-semibold border transition-colors whitespace-nowrap ${
                       storageGb === gb
-                        ? 'bg-white text-black border-white'
+                        ? 'bg-[#D4AF37] text-black border-[#D4AF37]'
                         : 'bg-[#09090B] text-zinc-300 border-[#26262E] hover:border-zinc-500'
                     }`}
                   >
@@ -457,6 +545,7 @@ export function DeviceFormSheet({
                           max={SCHEMA_LIMITS.VARIANT_QTY_MAX}
                           aria-label={`Quantidade da cor ${idx + 1}`}
                           value={variant.quantity}
+                          onWheel={(e) => e.currentTarget.blur()}
                           onChange={(e) =>
                             handleVariantQtyChange(idx, Number(e.target.value) || 0, false)
                           }
@@ -488,12 +577,17 @@ export function DeviceFormSheet({
 
                 {/* Quick color additions (dynamic from ArquivoApple when iPhone model matches) + Custom row button */}
                 <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                  {(getAppleModelColorSuggestions(model).length > 0
-                    ? getAppleModelColorSuggestions(model)
-                    : QUICK_COLORS.map((label) => ({
+                  {(deviceCategory === 'android'
+                    ? QUICK_ANDROID_COLORS.map((label) => ({
                         label,
-                        hex: getAppleColorHex(label, model) || undefined,
+                        hex: undefined as string | undefined,
                       }))
+                    : getAppleModelColorSuggestions(model).length > 0
+                      ? getAppleModelColorSuggestions(model)
+                      : QUICK_COLORS.map((label) => ({
+                          label,
+                          hex: getAppleColorHex(label, model) || undefined,
+                        }))
                   ).map((qc) => (
                     <button
                       key={qc.label}
@@ -609,6 +703,7 @@ export function DeviceFormSheet({
                 min="1"
                 max={SCHEMA_LIMITS.PRICE_MAX}
                 value={price}
+                onWheel={(e) => e.currentTarget.blur()}
                 onChange={(e) => setPrice(e.target.value)}
                 placeholder="Ex: 5890.00"
                 className="w-full min-h-[48px] px-3.5 rounded-xl bg-[#09090B] border border-[#26262E] text-white font-mono-tabular placeholder:text-zinc-600 text-base sm:text-sm focus:outline-none focus:border-[#D4AF37]"

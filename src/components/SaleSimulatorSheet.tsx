@@ -298,7 +298,7 @@ export function SaleSimulatorSheet({
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto overscroll-contain px-4 sm:px-5 py-4 space-y-4">
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 sm:px-5 py-4 space-y-4">
           {/* 1. Aparelho Simulado */}
           <div className="rounded-2xl bg-[#09090B] border border-[#26262E] p-3.5 space-y-3">
             <div className="flex items-start gap-3">
@@ -370,7 +370,7 @@ export function SaleSimulatorSheet({
                         onClick={() => setCustomCondition('seminovo')}
                         className={`min-h-[34px] rounded-lg text-xs font-semibold transition-colors ${
                           customCondition === 'seminovo'
-                            ? 'bg-white text-black'
+                            ? 'bg-[#D4AF37] text-black'
                             : 'text-zinc-400 hover:text-white'
                         }`}
                       >
@@ -457,7 +457,7 @@ export function SaleSimulatorSheet({
                 type="button"
                 onClick={() => setWithTradeIn(false)}
                 className={`min-h-[40px] px-2 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
-                  !withTradeIn ? 'bg-white text-black' : 'text-zinc-400 hover:text-white'
+                  !withTradeIn ? 'bg-[#D4AF37] text-black' : 'text-zinc-400 hover:text-white'
                 }`}
               >
                 Sem Troca
@@ -729,7 +729,7 @@ export function SaleSimulatorSheet({
               className="min-h-[46px] px-3 rounded-xl bg-white hover:bg-zinc-200 text-black text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
             >
               <ShoppingBag className="w-4 h-4" />
-              <span>Vender</span>
+              <span>Dar Baixa</span>
             </button>
           )}
 

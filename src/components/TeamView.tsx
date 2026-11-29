@@ -304,7 +304,7 @@ export function TeamView({ staff, loading, onNotify }: TeamViewProps) {
             </div>
 
             <form onSubmit={handleCreateUser} className="flex flex-col flex-1 min-h-0">
-              <div className="flex-1 overflow-y-auto overscroll-contain px-4 sm:px-5 py-4 space-y-4">
+              <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 sm:px-5 py-4 space-y-4">
                 <div className="space-y-1.5">
                   <label htmlFor="staff-name" className="block text-xs font-medium text-zinc-400">
                     Nome Completo

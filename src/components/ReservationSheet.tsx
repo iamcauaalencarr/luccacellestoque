@@ -162,7 +162,7 @@ export function ReservationSheet({
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto overscroll-contain px-4 sm:px-5 py-4 space-y-4">
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 sm:px-5 py-4 space-y-4">
           <div className="pb-3.5 border-b border-[#202028] flex items-center gap-3">
             <DeviceThumbnail model={device.model} color={activeColor} size="md" />
             <div className="flex-1 min-w-0 space-y-1">

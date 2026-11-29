@@ -251,7 +251,7 @@ export function WhatsAppListSheet({
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto overscroll-contain px-4 sm:px-5 py-4 space-y-4">
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 sm:px-5 py-4 space-y-4">
           {/* Scope & Sort Controls */}
           <div className="space-y-2.5">
             <div className="grid grid-cols-3 gap-1 p-1 bg-[#09090B] border border-[#26262E] rounded-xl">
@@ -302,9 +302,9 @@ export function WhatsAppListSheet({
                     setGroupByCondition((v) => !v);
                     setCustomDraft(null);
                   }}
-                  className={`min-h-[40px] px-3 rounded-xl text-xs font-medium border transition-colors whitespace-nowrap ${
+                  className={`min-h-[40px] px-3 rounded-xl text-xs font-semibold border transition-colors whitespace-nowrap ${
                     groupByCondition
-                      ? 'bg-white text-black border-white'
+                      ? 'bg-[#D4AF37] text-black border-[#D4AF37]'
                       : 'bg-[#09090B] text-zinc-300 border-[#26262E]'
                   }`}
                 >
@@ -318,9 +318,9 @@ export function WhatsAppListSheet({
                   setIncludeBattery((v) => !v);
                   setCustomDraft(null);
                 }}
-                className={`min-h-[40px] px-3 rounded-xl text-xs font-medium border transition-colors whitespace-nowrap ${
+                className={`min-h-[40px] px-3 rounded-xl text-xs font-semibold border transition-colors whitespace-nowrap ${
                   includeBattery
-                    ? 'bg-white text-black border-white'
+                    ? 'bg-[#D4AF37] text-black border-[#D4AF37]'
                     : 'bg-[#09090B] text-zinc-300 border-[#26262E]'
                 }`}
               >
@@ -333,9 +333,9 @@ export function WhatsAppListSheet({
                   setIncludeInstallments((v) => !v);
                   setCustomDraft(null);
                 }}
-                className={`min-h-[40px] px-3 rounded-xl text-xs font-medium border transition-colors whitespace-nowrap ${
+                className={`min-h-[40px] px-3 rounded-xl text-xs font-semibold border transition-colors whitespace-nowrap ${
                   includeInstallments
-                    ? 'bg-white text-black border-white'
+                    ? 'bg-[#D4AF37] text-black border-[#D4AF37]'
                     : 'bg-[#09090B] text-zinc-300 border-[#26262E]'
                 }`}
               >
@@ -349,9 +349,9 @@ export function WhatsAppListSheet({
                     setIncludePhone((v) => !v);
                     setCustomDraft(null);
                   }}
-                  className={`min-h-[40px] px-3 rounded-xl text-xs font-medium border transition-colors whitespace-nowrap ${
+                  className={`min-h-[40px] px-3 rounded-xl text-xs font-semibold border transition-colors whitespace-nowrap ${
                     includePhone
-                      ? 'bg-white text-black border-white'
+                      ? 'bg-[#D4AF37] text-black border-[#D4AF37]'
                       : 'bg-[#09090B] text-zinc-300 border-[#26262E]'
                   }`}
                 >

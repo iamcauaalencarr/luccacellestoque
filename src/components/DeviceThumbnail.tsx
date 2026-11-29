@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Smartphone } from 'lucide-react';
 import { resolveAppleDeviceImage } from '../utils/appleImages';
+import { isAppleModel } from '../utils/formatters';
 
 type ThumbnailSize = 'xs' | 'sm' | 'md' | 'lg';
 
@@ -31,7 +32,8 @@ export function DeviceThumbnail({
   size = 'md',
   className = '',
 }: DeviceThumbnailProps) {
-  const resolved = resolveAppleDeviceImage(model, color);
+  const isApple = isAppleModel(model);
+  const resolved = isApple ? resolveAppleDeviceImage(model, color) : null;
   const [srcStage, setSrcStage] = useState<'primary' | 'fallback' | 'error'>('primary');
   const imgRef = useRef<HTMLImageElement | null>(null);
 
@@ -59,7 +61,11 @@ export function DeviceThumbnail({
   if (!resolved || !activeUrl || srcStage === 'error') {
     return (
       <div
-        className={`${SIZE_CLASSES[size]} bg-[#1A1A20] border border-[#26262E] text-[#D4AF37] flex items-center justify-center shrink-0 ${className}`}
+        className={`${SIZE_CLASSES[size]} ${
+          isApple
+            ? 'bg-[#1A1A20] border-[#26262E] text-[#D4AF37]'
+            : 'bg-[#111A16] border-emerald-500/30 text-emerald-400'
+        } border flex flex-col items-center justify-center shrink-0 ${className}`}
         aria-hidden="true"
       >
         <Smartphone className={ICON_SIZE_CLASSES[size]} />

@@ -300,7 +300,7 @@ function MainShell() {
     <>
       <div className="print:hidden min-h-dvh bg-[#09090B] text-white flex flex-col lg:flex-row">
         {/* Desktop Left Sidebar (256px) */}
-        <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:fixed lg:inset-y-0 lg:left-0 bg-[#0D0D11] border-r border-[#26262E] p-5 justify-between z-30">
+        <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:fixed lg:inset-y-0 lg:left-0 bg-[#0D0D11] border-r border-[#26262E] p-5 justify-between z-30 overflow-y-auto">
           <div className="space-y-7">
             <div className="px-2 space-y-0.5 overflow-hidden">
               <StoreBrand name={settings.storeName} className="text-xl block truncate" />
@@ -405,7 +405,7 @@ function MainShell() {
         </header>
 
         {/* Main Content Area */}
-        <main className="flex-1 lg:pl-64 pb-[calc(3.5rem+env(safe-area-inset-bottom))] lg:pb-10">
+        <main className="flex-1 lg:pl-64 pb-[calc(4.75rem+env(safe-area-inset-bottom))] lg:pb-10">
           <div className="max-w-7xl mx-auto px-3.5 sm:px-6 lg:px-8 py-4 sm:py-7">
           {activeTab === 'estoque' && (
             <InventoryView
@@ -553,11 +553,6 @@ function MainShell() {
         settings={settings}
         onClose={() => setSellingDevice(null)}
         onSuccess={(msg) => notify('success', msg)}
-        onSaleCompleted={(sale) => {
-          if (userPrefs.autoOpenWarrantyAfterSale) {
-            setWarrantyTarget({ sale, justCompleted: true });
-          }
-        }}
         onError={(msg) => notify('error', msg)}
       />
 

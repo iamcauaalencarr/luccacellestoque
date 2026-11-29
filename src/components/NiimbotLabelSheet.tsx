@@ -705,7 +705,7 @@ export function NiimbotLabelSheet({ device, settings, onClose, onNotify }: Niimb
             </button>
           </div>
 
-          <div className="flex-1 overflow-y-auto overscroll-contain px-4 sm:px-5 py-4 space-y-4">
+          <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 sm:px-5 py-4 space-y-4">
             {/* Live Monochrome Thermal Label Preview */}
             <div className="bg-[#09090B] rounded-2xl p-3.5 sm:p-5 flex items-center justify-center overflow-hidden">
               <div

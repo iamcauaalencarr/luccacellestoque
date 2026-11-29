@@ -280,7 +280,7 @@ export function WarrantyReceiptSheet({
             </button>
           </div>
 
-          <div className="flex-1 overflow-y-auto overscroll-contain px-4 sm:px-5 py-4 space-y-4">
+          <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 sm:px-5 py-4 space-y-4">
             {/* Digital Warranty Card Preview */}
             <div className="rounded-2xl bg-[#09090B] border border-[#D4AF37]/40 p-4 space-y-3">
               <div className="flex items-start justify-between gap-2 pb-3 border-b border-[#202028]">

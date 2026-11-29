@@ -175,7 +175,7 @@ export function BarcodeScannerSheet({
           </button>
         </div>
 
-        <div className="p-4 sm:p-5 space-y-4 overflow-y-auto">
+        <div className="flex-1 min-h-0 p-4 sm:p-5 space-y-4 overflow-y-auto overscroll-contain">
           {scannerSupported && !cameraError ? (
             <div className="relative rounded-2xl overflow-hidden bg-black border border-[#26262E] aspect-[4/3]">
               <video

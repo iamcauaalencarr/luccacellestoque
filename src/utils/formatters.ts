@@ -339,13 +339,19 @@ export function formatPaymentBreakdown(pb?: PaymentBreakdown | null): string {
     .join(' + ');
 }
 
+export function isAppleModel(model?: string | null): boolean {
+  const clean = (model || '').trim();
+  if (!clean) return true;
+  return /\b(iphone|ipad|apple)\b/i.test(clean);
+}
+
 export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   CREATE_DEVICE: 'Aparelho cadastrado',
   UPDATE_DEVICE: 'Aparelho atualizado',
   DELETE_DEVICE: 'Aparelho removido',
   RESERVE_DEVICE: 'Aparelho reservado',
   RELEASE_RESERVATION: 'Reserva cancelada',
-  REGISTER_SALE: 'Venda registrada',
+  REGISTER_SALE: 'Baixa registrada',
   CREATE_USER: 'Usuário criado',
   UPDATE_USER_STATUS: 'Acesso alterado',
   UPDATE_SETTINGS: 'Configurações atualizadas',

@@ -38,6 +38,7 @@ import {
   getAvailableColorVariants,
   getDeviceColorVariants,
   getDeviceTotalStock,
+  isAppleModel,
 } from '../utils/formatters';
 import { deleteDevice } from '../services/storeService';
 import { useAuth } from '../contexts/AuthContext';
@@ -94,6 +95,7 @@ export function InventoryView({
   const [conditionFilter, setConditionFilter] = useState<'todos' | DeviceCondition>(
     preferences?.defaultConditionFilter || 'todos'
   );
+  const [brandFilter, setBrandFilter] = useState<'todos' | 'iphone' | 'android'>('todos');
   const [statusFilter, setStatusFilter] = useState<DeviceStatus>('disponivel');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -111,6 +113,12 @@ export function InventoryView({
     const seminovos = available.filter((d) => d.condition === 'seminovo');
     const lacradosUnits = lacrados.reduce((acc, d) => acc + getDeviceTotalStock(d), 0);
     const seminovosUnits = seminovos.length;
+    const iphoneUnits = available
+      .filter((d) => isAppleModel(d.model))
+      .reduce((acc, d) => acc + (d.condition === 'lacrado' ? getDeviceTotalStock(d) : 1), 0);
+    const androidUnits = available
+      .filter((d) => !isAppleModel(d.model))
+      .reduce((acc, d) => acc + (d.condition === 'lacrado' ? getDeviceTotalStock(d) : 1), 0);
     return {
       totalAvailable: lacradosUnits + seminovosUnits,
       reservedCount: reserved.length,
@@ -119,6 +127,8 @@ export function InventoryView({
       seminovosCount: seminovosUnits,
       seminovosValue: seminovos.reduce((acc, d) => acc + d.price, 0),
       soldCount: sold.length,
+      iphoneCount: iphoneUnits,
+      androidCount: androidUnits,
     };
   }, [devices]);
 
@@ -158,6 +168,8 @@ export function InventoryView({
     const list = devices.filter((d) => {
       if (d.status !== statusFilter) return false;
       if (conditionFilter !== 'todos' && d.condition !== conditionFilter) return false;
+      if (brandFilter === 'iphone' && !isAppleModel(d.model)) return false;
+      if (brandFilter === 'android' && isAppleModel(d.model)) return false;
       if (!q) return true;
       return (
         d.model.toLowerCase().includes(q) ||
@@ -180,7 +192,7 @@ export function InventoryView({
       return [...list].sort((a, b) => a.model.localeCompare(b.model, 'pt-BR'));
     }
     return list;
-  }, [devices, search, conditionFilter, statusFilter, sortBy]);
+  }, [devices, search, conditionFilter, brandFilter, statusFilter, sortBy]);
 
   const handleConfirmDelete = async (device: DeviceItem) => {
     if (!profile) return;
@@ -273,7 +285,7 @@ export function InventoryView({
           <p className="text-xs sm:text-sm text-zinc-400">
             {summary.totalAvailable} disponíveis
             {summary.reservedCount > 0 ? ` · ${summary.reservedCount} reservados` : ''} ·{' '}
-            {summary.soldCount} vendidos
+            {summary.soldCount} {summary.soldCount === 1 ? 'baixa' : 'baixas'}
           </p>
         </div>
 
@@ -435,31 +447,54 @@ export function InventoryView({
           </select>
         </div>
 
-        <div className="flex flex-col md:flex-row gap-2 md:items-center md:justify-between">
-          <div className="grid grid-cols-3 gap-1 p-1 bg-[#121216] border border-[#26262E] rounded-xl md:w-auto shrink-0">
-            {(['todos', 'lacrado', 'seminovo'] as const).map((cond) => (
-              <button
-                key={cond}
-                type="button"
-                onClick={() => setConditionFilter(cond)}
-                className={`min-h-[40px] px-2.5 sm:px-3.5 rounded-lg text-xs font-semibold transition-colors truncate ${
-                  conditionFilter === cond
-                    ? 'bg-[#D4AF37] text-black'
-                    : 'text-zinc-400 hover:text-white'
-                }`}
-              >
-                {cond === 'todos' ? 'Todos' : cond === 'lacrado' ? 'Lacrados' : 'Seminovos'}
-              </button>
-            ))}
+        <div className="flex flex-col lg:flex-row gap-2 lg:items-center lg:justify-between">
+          <div className="flex flex-col sm:flex-row gap-2">
+            <div className="grid grid-cols-3 gap-1 p-1 bg-[#121216] border border-[#26262E] rounded-xl sm:w-auto shrink-0">
+              {(['todos', 'iphone', 'android'] as const).map((cat) => (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => setBrandFilter(cat)}
+                  className={`min-h-[40px] px-2.5 sm:px-3 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap truncate ${
+                    brandFilter === cat
+                      ? 'bg-[#D4AF37] text-black'
+                      : 'text-zinc-400 hover:text-white'
+                  }`}
+                >
+                  {cat === 'todos'
+                    ? 'Todos'
+                    : cat === 'iphone'
+                      ? `iPhones (${summary.iphoneCount})`
+                      : `Androids (${summary.androidCount})`}
+                </button>
+              ))}
+            </div>
+
+            <div className="grid grid-cols-3 gap-1 p-1 bg-[#121216] border border-[#26262E] rounded-xl sm:w-auto shrink-0">
+              {(['todos', 'lacrado', 'seminovo'] as const).map((cond) => (
+                <button
+                  key={cond}
+                  type="button"
+                  onClick={() => setConditionFilter(cond)}
+                  className={`min-h-[40px] px-2.5 sm:px-3.5 rounded-lg text-xs font-semibold transition-colors truncate ${
+                    conditionFilter === cond
+                      ? 'bg-[#D4AF37] text-black'
+                      : 'text-zinc-400 hover:text-white'
+                  }`}
+                >
+                  {cond === 'todos' ? 'Todos' : cond === 'lacrado' ? 'Lacrados' : 'Seminovos'}
+                </button>
+              ))}
+            </div>
           </div>
 
-          <div className="flex gap-1 p-1 bg-[#121216] border border-[#26262E] rounded-xl md:w-auto shrink-0 overflow-x-auto [&::-webkit-scrollbar]:hidden">
+          <div className="grid grid-cols-3 gap-1 p-1 bg-[#121216] border border-[#26262E] rounded-xl lg:w-auto shrink-0">
             <button
               type="button"
               onClick={() => setStatusFilter('disponivel')}
-              className={`min-h-[40px] px-2 sm:px-3 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+              className={`min-h-[40px] px-2 sm:px-3 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap truncate ${
                 statusFilter === 'disponivel'
-                  ? 'bg-white text-black'
+                  ? 'bg-[#D4AF37] text-black'
                   : 'text-zinc-400 hover:text-white'
               }`}
             >
@@ -468,7 +503,7 @@ export function InventoryView({
             <button
               type="button"
               onClick={() => setStatusFilter('reservado')}
-              className={`min-h-[40px] px-2 sm:px-3 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+              className={`min-h-[40px] px-2 sm:px-3 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap truncate ${
                 statusFilter === 'reservado'
                   ? 'bg-[#D4AF37] text-black'
                   : 'text-zinc-400 hover:text-white'
@@ -479,13 +514,13 @@ export function InventoryView({
             <button
               type="button"
               onClick={() => setStatusFilter('vendido')}
-              className={`min-h-[40px] px-2 sm:px-3 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+              className={`min-h-[40px] px-2 sm:px-3 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap truncate ${
                 statusFilter === 'vendido'
-                  ? 'bg-white text-black'
+                  ? 'bg-[#D4AF37] text-black'
                   : 'text-zinc-400 hover:text-white'
               }`}
             >
-              Vendidos ({summary.soldCount})
+              Baixas ({summary.soldCount})
             </button>
           </div>
         </div>
@@ -578,9 +613,16 @@ export function InventoryView({
                   <div className="flex-1 min-w-0 space-y-2">
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
-                        <h2 className="font-display font-semibold text-base text-white leading-snug break-words">
-                          {formatDeviceModelName(device.model)}
-                        </h2>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <h2 className="font-display font-semibold text-base text-white leading-snug break-words">
+                            {formatDeviceModelName(device.model)}
+                          </h2>
+                          {!isAppleModel(device.model) && (
+                            <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-emerald-950/60 border border-emerald-500/30 text-emerald-300 text-[10px] font-semibold uppercase tracking-wide">
+                              Android
+                            </span>
+                          )}
+                        </div>
                       </div>
                       <div className="text-right shrink-0">
                         <span className="font-mono-tabular font-bold text-base text-[#D4AF37] whitespace-nowrap block leading-snug">
@@ -746,13 +788,13 @@ export function InventoryView({
                       </div>
                     ) : (
                       <div className="w-full flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-                        <div className="flex items-center justify-between sm:justify-start gap-1 w-full sm:w-auto min-w-0">
+                        <div className="flex items-center justify-between sm:justify-start gap-1.5 w-full sm:w-auto min-w-0">
                           <button
                             type="button"
                             onClick={() => onPrintLabel(device)}
                             aria-label={`Etiqueta NIIMBOT de ${device.model}`}
                             title="Etiqueta NIIMBOT"
-                            className="flex-1 sm:flex-initial min-w-[40px] min-h-[44px] flex items-center justify-center rounded-xl bg-[#1A1A20] hover:bg-[#24242C] text-[#D4AF37] hover:text-[#E5C158] transition-colors active:scale-95"
+                            className="flex-1 sm:flex-initial min-w-[38px] min-h-[42px] flex items-center justify-center rounded-xl bg-[#1A1A20] hover:bg-[#24242C] text-[#D4AF37] hover:text-[#E5C158] transition-colors active:scale-95"
                           >
                             <Printer className="w-4 h-4" />
                           </button>
@@ -762,7 +804,7 @@ export function InventoryView({
                             onClick={() => handleCopyQuote(device)}
                             aria-label={`Copiar ficha de ${device.model}`}
                             title="Copiar ficha para WhatsApp"
-                            className="flex-1 sm:flex-initial min-w-[40px] min-h-[44px] flex items-center justify-center rounded-xl bg-[#1A1A20] hover:bg-[#24242C] text-zinc-300 hover:text-white transition-colors active:scale-95"
+                            className="flex-1 sm:flex-initial min-w-[38px] min-h-[42px] flex items-center justify-center rounded-xl bg-[#1A1A20] hover:bg-[#24242C] text-zinc-300 hover:text-white transition-colors active:scale-95"
                           >
                             {isCopied ? (
                               <Check className="w-4 h-4 text-emerald-400" />
@@ -776,7 +818,7 @@ export function InventoryView({
                             onClick={() => onSimulateDevice(device)}
                             aria-label={`Simular venda de ${device.model}`}
                             title="Simular venda para cliente (até 12x)"
-                            className="flex-1 sm:flex-initial min-w-[36px] min-h-[44px] flex items-center justify-center rounded-xl bg-[#1A1A20] hover:bg-[#24242C] text-zinc-300 hover:text-[#D4AF37] transition-colors active:scale-95"
+                            className="flex-1 sm:flex-initial min-w-[38px] min-h-[42px] flex items-center justify-center rounded-xl bg-[#1A1A20] hover:bg-[#24242C] text-zinc-300 hover:text-[#D4AF37] transition-colors active:scale-95"
                           >
                             <Calculator className="w-4 h-4" />
                           </button>
@@ -787,7 +829,7 @@ export function InventoryView({
                               onClick={() => onReserveDevice(device)}
                               aria-label={`Reservar ${device.model}`}
                               title="Reservar aparelho / sinal"
-                              className="flex-1 sm:flex-initial min-w-[36px] min-h-[44px] flex items-center justify-center rounded-xl bg-[#1A1A20] hover:bg-[#24242C] text-zinc-300 hover:text-[#D4AF37] transition-colors active:scale-95"
+                              className="flex-1 sm:flex-initial min-w-[38px] min-h-[42px] flex items-center justify-center rounded-xl bg-[#1A1A20] hover:bg-[#24242C] text-zinc-300 hover:text-[#D4AF37] transition-colors active:scale-95"
                             >
                               <Bookmark className="w-4 h-4" />
                             </button>
@@ -800,7 +842,7 @@ export function InventoryView({
                                 onClick={() => onDuplicateDevice(device)}
                                 aria-label={`Duplicar ${device.model}`}
                                 title="Duplicar aparelho"
-                                className="flex-1 sm:flex-initial min-w-[40px] min-h-[44px] flex items-center justify-center rounded-xl bg-[#1A1A20] hover:bg-[#24242C] text-zinc-300 hover:text-white transition-colors active:scale-95"
+                                className="flex-1 sm:flex-initial min-w-[38px] min-h-[42px] flex items-center justify-center rounded-xl bg-[#1A1A20] hover:bg-[#24242C] text-zinc-300 hover:text-white transition-colors active:scale-95"
                               >
                                 <CopyPlus className="w-4 h-4" />
                               </button>
@@ -809,7 +851,7 @@ export function InventoryView({
                                 onClick={() => onEditDevice(device)}
                                 aria-label={`Editar ${device.model}`}
                                 title="Editar aparelho"
-                                className="flex-1 sm:flex-initial min-w-[40px] min-h-[44px] flex items-center justify-center rounded-xl bg-[#1A1A20] hover:bg-[#24242C] text-zinc-300 hover:text-white transition-colors active:scale-95"
+                                className="flex-1 sm:flex-initial min-w-[38px] min-h-[42px] flex items-center justify-center rounded-xl bg-[#1A1A20] hover:bg-[#24242C] text-zinc-300 hover:text-white transition-colors active:scale-95"
                               >
                                 <Pencil className="w-4 h-4" />
                               </button>
@@ -818,7 +860,7 @@ export function InventoryView({
                                 onClick={() => setConfirmDeleteId(device.id)}
                                 aria-label={`Remover ${device.model}`}
                                 title="Remover aparelho"
-                                className="flex-1 sm:flex-initial min-w-[40px] min-h-[44px] flex items-center justify-center rounded-xl bg-[#1A1A20] hover:bg-red-950/50 text-zinc-400 hover:text-red-400 transition-colors active:scale-95"
+                                className="flex-1 sm:flex-initial min-w-[38px] min-h-[42px] flex items-center justify-center rounded-xl bg-[#1A1A20] hover:bg-red-950/50 text-zinc-400 hover:text-red-400 transition-colors active:scale-95"
                               >
                                 <Trash2 className="w-4 h-4" />
                               </button>
@@ -829,10 +871,10 @@ export function InventoryView({
                         <button
                           type="button"
                           onClick={() => onSellDevice(device)}
-                          className="w-full sm:w-auto min-h-[44px] px-4 rounded-xl bg-white hover:bg-zinc-200 text-black font-semibold text-xs flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0 active:scale-[0.98]"
+                          className="w-full sm:w-auto min-h-[42px] px-5 rounded-xl bg-[#D4AF37] hover:bg-[#E5C158] text-black font-semibold text-xs flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0 active:scale-[0.98] shadow-sm"
                         >
-                          <ShoppingBag className="w-3.5 h-3.5 shrink-0" />
-                          Vender
+                          <ShoppingBag className="w-4 h-4 shrink-0" />
+                          <span>Dar Baixa</span>
                         </button>
                       </div>
                     )
@@ -854,16 +896,16 @@ export function InventoryView({
                           className="flex-1 sm:flex-initial min-h-[44px] px-3.5 rounded-xl bg-[#D4AF37] hover:bg-[#E5C158] text-black font-semibold text-xs inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
                         >
                           <ShoppingBag className="w-3.5 h-3.5 shrink-0" />
-                          <span>Concluir Venda</span>
+                          <span>Dar Baixa</span>
                         </button>
                       )}
                     </div>
                   ) : (
                     <div className="w-full flex items-center justify-between gap-2 text-xs text-zinc-400">
                       <span className="truncate">
-                        Vendido por{' '}
+                        Baixa por{' '}
                         <strong className="text-zinc-200 font-medium">
-                          {device.soldByName ? formatTitleName(device.soldByName) : 'Vendedor'}
+                          {device.soldByName ? formatTitleName(device.soldByName) : 'Equipe'}
                         </strong>
                       </span>
                       <span className="font-mono-tabular whitespace-nowrap shrink-0">
