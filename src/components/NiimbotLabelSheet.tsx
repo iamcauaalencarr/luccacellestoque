@@ -8,7 +8,6 @@ import {
   formatTitleName,
   getAvailableColorVariants,
 } from '../utils/formatters';
-import { encodeCode128B } from '../utils/barcode';
 import {
   getDeviceShortCode,
   LABEL_STYLES,
@@ -16,465 +15,23 @@ import {
   NIIMBOT_PRESETS,
   renderLabelToCanvas,
 } from '../utils/niimbotLabelCanvas';
+import { buildBarcodeData, ThermalLabelMarkup } from './ThermalLabelCard';
 
 interface NiimbotLabelSheetProps {
   device: DeviceItem | null;
   settings: StoreSettings;
   onClose: () => void;
+  onOpenL42Batch?: (device: DeviceItem, color: string) => void;
   onNotify: (type: 'success' | 'error' | 'info', text: string) => void;
 }
 
-interface LabelMarkupProps {
-  device: DeviceItem;
-  preset: LabelPreset;
-  styleId: LabelStyleId;
-  storeHeading: string;
-  showStore: boolean;
-  showPrice: boolean;
-  showBarcode: boolean;
-  shortCode: string;
-  barcodeBars: { x: number; w: number }[];
-  totalUnits: number;
-  isPrintMode?: boolean;
-}
-
-function ThermalLabelMarkup({
+export function NiimbotLabelSheet({
   device,
-  preset,
-  styleId,
-  storeHeading,
-  showStore,
-  showPrice,
-  showBarcode,
-  shortCode,
-  barcodeBars,
-  totalUnits,
-  isPrintMode = false,
-}: LabelMarkupProps) {
-  const formattedModel = formatDeviceModelName(device.model);
-  const formattedColor = formatTitleName(device.color);
-  const conditionText = device.condition === 'lacrado' ? 'LACRADO' : 'SEMINOVO';
-  const specsText = `${formatStorage(device.storageGb)} · ${formattedColor} · Bat. ${device.batteryHealth}%`;
-  const priceText = formatBRL(device.price);
-  const isMini = !preset.compact && preset.widthMm <= 35;
-
-  const BarcodeSvg = ({ heightClass }: { heightClass: string }) => (
-    <svg
-      viewBox={`0 0 ${totalUnits} 24`}
-      preserveAspectRatio="none"
-      className={`w-full ${heightClass}`}
-    >
-      {barcodeBars.map((b, idx) => (
-        <rect key={idx} x={b.x} y={0} width={b.w} height={24} fill="#000000" />
-      ))}
-    </svg>
-  );
-
-  // 1. Compact strip (D11 / D110)
-  if (preset.compact) {
-    const hasBorder = styleId === 'boutique' || styleId === 'ficha';
-    return (
-      <div
-        className={`w-full h-full flex flex-col justify-between text-black bg-white ${
-          hasBorder ? 'border-[1.5px] border-black rounded-md px-2 py-1' : ''
-        }`}
-      >
-        <div className="flex items-center justify-between gap-1.5">
-          <span
-            className={`font-display font-extrabold leading-none truncate ${
-              isPrintMode ? 'text-[8pt]' : 'text-xs'
-            }`}
-          >
-            {formattedModel}
-          </span>
-          <span
-            className={`font-mono-tabular font-extrabold leading-none whitespace-nowrap ${
-              styleId === 'vitrine' ? 'bg-black text-white px-1.5 py-0.5 rounded' : ''
-            } ${isPrintMode ? 'text-[7.5pt]' : 'text-[11px]'}`}
-          >
-            {showPrice ? priceText : conditionText}
-          </span>
-        </div>
-
-        <p
-          className={`font-medium text-zinc-900 leading-none truncate ${
-            isPrintMode ? 'text-[6pt]' : 'text-[10px]'
-          }`}
-        >
-          {specsText}
-          {showPrice ? ` · ${conditionText}` : ` · ${shortCode}`}
-        </p>
-
-        {showBarcode && <BarcodeSvg heightClass={isPrintMode ? 'h-[3mm]' : 'h-3.5'} />}
-      </div>
-    );
-  }
-
-  // 2. Boutique Tarja (Full-width black header banner + outer rounded border)
-  if (styleId === 'boutique') {
-    return (
-      <div className="w-full h-full border-[1.5px] border-black rounded-lg overflow-hidden flex flex-col justify-between bg-white text-black">
-        <div
-          className={`bg-black text-white flex items-center justify-between gap-1 ${
-            isMini ? 'px-2 py-1' : 'px-3 py-1.5'
-          }`}
-        >
-          <span
-            className={`font-display font-extrabold tracking-tight leading-none ${
-              isPrintMode ? (isMini ? 'text-[5.5pt]' : 'text-[7pt]') : isMini ? 'text-[10px]' : 'text-[11px]'
-            }`}
-          >
-            {showStore ? storeHeading : shortCode}
-          </span>
-          <span
-            className={`font-bold leading-none ${
-              isPrintMode ? (isMini ? 'text-[5pt]' : 'text-[6.2pt]') : isMini ? 'text-[9px]' : 'text-[10px]'
-            }`}
-          >
-            {conditionText}
-          </span>
-        </div>
-
-        <div
-          className={`flex-1 flex flex-col justify-between ${
-            isMini ? 'px-2 py-1' : 'px-3 py-1.5'
-          }`}
-        >
-          <div>
-            <p
-              className={`font-display font-extrabold leading-tight truncate ${
-                isPrintMode ? (isMini ? 'text-[7.5pt]' : 'text-[9.5pt]') : isMini ? 'text-xs' : 'text-sm'
-              }`}
-            >
-              {formattedModel}
-            </p>
-            <p
-              className={`font-medium leading-tight truncate ${
-                isPrintMode ? (isMini ? 'text-[5.2pt]' : 'text-[6.8pt]') : isMini ? 'text-[10px]' : 'text-[11px]'
-              }`}
-            >
-              {specsText}
-            </p>
-          </div>
-
-          {showPrice && (
-            <div className="flex items-baseline justify-between gap-1">
-              <span
-                className={`font-mono-tabular font-extrabold leading-none ${
-                  isPrintMode ? (isMini ? 'text-[8pt]' : 'text-[10.5pt]') : isMini ? 'text-sm' : 'text-base'
-                }`}
-              >
-                {priceText}
-              </span>
-              {device.notes && (
-                <span
-                  className={`truncate max-w-[45%] ${
-                    isPrintMode ? 'text-[4.8pt]' : 'text-[9px]'
-                  }`}
-                >
-                  {device.notes}
-                </span>
-              )}
-            </div>
-          )}
-
-          {showBarcode && (
-            <div className="flex flex-col items-center">
-              <BarcodeSvg
-                heightClass={isPrintMode ? (isMini ? 'h-[3mm]' : 'h-[4.6mm]') : isMini ? 'h-4' : 'h-6'}
-              />
-              <span
-                className={`font-mono-tabular font-semibold leading-none mt-0.5 ${
-                  isPrintMode ? 'text-[4.5pt]' : 'text-[8.5px]'
-                }`}
-              >
-                {shortCode}
-              </span>
-            </div>
-          )}
-        </div>
-      </div>
-    );
-  }
-
-  // 3. Vitrine Preço (Inverted high-impact black price pill)
-  if (styleId === 'vitrine') {
-    return (
-      <div
-        className={`w-full h-full border-[1.5px] border-black rounded-lg flex flex-col justify-between bg-white text-black ${
-          isMini ? 'p-2' : 'p-2.5'
-        }`}
-      >
-        <div className="flex items-center justify-between gap-1">
-          <span
-            className={`font-display font-extrabold tracking-tight leading-none ${
-              isPrintMode ? (isMini ? 'text-[5.2pt]' : 'text-[6.8pt]') : isMini ? 'text-[10px]' : 'text-[11px]'
-            }`}
-          >
-            {showStore ? storeHeading : shortCode}
-          </span>
-          <span
-            className={`font-bold leading-none ${
-              isPrintMode ? (isMini ? 'text-[5pt]' : 'text-[6.2pt]') : isMini ? 'text-[9px]' : 'text-[10px]'
-            }`}
-          >
-            {conditionText}
-          </span>
-        </div>
-
-        <div>
-          <p
-            className={`font-display font-extrabold leading-tight truncate ${
-              isPrintMode ? (isMini ? 'text-[7.5pt]' : 'text-[9.5pt]') : isMini ? 'text-xs' : 'text-sm'
-            }`}
-          >
-            {formattedModel}
-          </p>
-          <p
-            className={`font-medium leading-tight truncate ${
-              isPrintMode ? (isMini ? 'text-[5.2pt]' : 'text-[6.6pt]') : isMini ? 'text-[10px]' : 'text-[11px]'
-            }`}
-          >
-            {specsText}
-          </p>
-        </div>
-
-        <div className="flex items-stretch justify-between gap-2">
-          {showBarcode && (
-            <div
-              className={`flex flex-col items-center justify-center ${
-                showPrice ? 'w-[45%]' : 'w-full'
-              }`}
-            >
-              <BarcodeSvg
-                heightClass={isPrintMode ? (isMini ? 'h-[3.2mm]' : 'h-[4.8mm]') : isMini ? 'h-5' : 'h-6'}
-              />
-              <span
-                className={`font-mono-tabular font-semibold leading-none mt-0.5 ${
-                  isPrintMode ? 'text-[4.4pt]' : 'text-[8px]'
-                }`}
-              >
-                {shortCode}
-              </span>
-            </div>
-          )}
-
-          {showPrice && (
-            <div
-              className={`bg-black text-white rounded-md flex items-center justify-center px-2 ${
-                showBarcode ? 'flex-1' : 'w-full py-1.5'
-              }`}
-            >
-              <span
-                className={`font-mono-tabular font-extrabold leading-none whitespace-nowrap ${
-                  isPrintMode ? (isMini ? 'text-[7.8pt]' : 'text-[10pt]') : isMini ? 'text-xs' : 'text-sm'
-                }`}
-              >
-                {priceText}
-              </span>
-            </div>
-          )}
-        </div>
-      </div>
-    );
-  }
-
-  // 4. Ficha Técnica (Structured 3-column spec table)
-  if (styleId === 'ficha') {
-    return (
-      <div
-        className={`w-full h-full border-[1.5px] border-black rounded-lg flex flex-col justify-between bg-white text-black ${
-          isMini ? 'p-1.5' : 'p-2.5'
-        }`}
-      >
-        <div>
-          <div className="flex items-center justify-between gap-1">
-            <span
-              className={`font-display font-extrabold leading-none ${
-                isPrintMode ? (isMini ? 'text-[5pt]' : 'text-[6.6pt]') : isMini ? 'text-[9.5px]' : 'text-[11px]'
-              }`}
-            >
-              {showStore ? storeHeading : shortCode}
-            </span>
-            <span
-              className={`font-mono-tabular font-semibold leading-none ${
-                isPrintMode ? 'text-[4.8pt]' : 'text-[9px]'
-              }`}
-            >
-              {shortCode}
-            </span>
-          </div>
-
-          <p
-            className={`font-display font-extrabold leading-tight truncate mt-0.5 ${
-              isPrintMode ? (isMini ? 'text-[7.2pt]' : 'text-[9.2pt]') : isMini ? 'text-xs' : 'text-sm'
-            }`}
-          >
-            {formattedModel}
-          </p>
-        </div>
-
-        {/* 3-Column Technical Grid */}
-        <div className="grid grid-cols-3 border border-black rounded divide-x divide-black text-center">
-          <div className={isMini ? 'py-0.5 px-0.5' : 'py-1 px-1'}>
-            <p
-              className={`font-bold leading-none ${
-                isPrintMode ? 'text-[4.2pt]' : isMini ? 'text-[7px]' : 'text-[8px]'
-              }`}
-            >
-              MEMÓRIA
-            </p>
-            <p
-              className={`font-mono-tabular font-extrabold leading-tight mt-0.5 ${
-                isPrintMode ? (isMini ? 'text-[5.5pt]' : 'text-[7pt]') : isMini ? 'text-[10px]' : 'text-xs'
-              }`}
-            >
-              {formatStorage(device.storageGb)}
-            </p>
-          </div>
-          <div className={isMini ? 'py-0.5 px-0.5' : 'py-1 px-1'}>
-            <p
-              className={`font-bold leading-none ${
-                isPrintMode ? 'text-[4.2pt]' : isMini ? 'text-[7px]' : 'text-[8px]'
-              }`}
-            >
-              BATERIA
-            </p>
-            <p
-              className={`font-mono-tabular font-extrabold leading-tight mt-0.5 ${
-                isPrintMode ? (isMini ? 'text-[5.5pt]' : 'text-[7pt]') : isMini ? 'text-[10px]' : 'text-xs'
-              }`}
-            >
-              {device.batteryHealth}%
-            </p>
-          </div>
-          <div className={isMini ? 'py-0.5 px-0.5' : 'py-1 px-1'}>
-            <p
-              className={`font-bold leading-none ${
-                isPrintMode ? 'text-[4.2pt]' : isMini ? 'text-[7px]' : 'text-[8px]'
-              }`}
-            >
-              ESTADO
-            </p>
-            <p
-              className={`font-mono-tabular font-extrabold leading-tight mt-0.5 truncate ${
-                isPrintMode ? (isMini ? 'text-[5pt]' : 'text-[6.5pt]') : isMini ? 'text-[9px]' : 'text-[11px]'
-              }`}
-            >
-              {conditionText}
-            </p>
-          </div>
-        </div>
-
-        <div className="flex items-center justify-between gap-2">
-          <div className="min-w-0">
-            <p
-              className={`font-semibold leading-none truncate ${
-                isPrintMode ? (isMini ? 'text-[4.8pt]' : 'text-[6.2pt]') : isMini ? 'text-[9px]' : 'text-[10px]'
-              }`}
-            >
-              Cor: {formattedColor}
-            </p>
-            {showPrice && (
-              <p
-                className={`font-mono-tabular font-extrabold leading-none mt-0.5 ${
-                  isPrintMode ? (isMini ? 'text-[7.5pt]' : 'text-[9.5pt]') : isMini ? 'text-xs' : 'text-sm'
-                }`}
-              >
-                {priceText}
-              </p>
-            )}
-          </div>
-
-          {showBarcode && (
-            <div className="w-[46%] shrink-0">
-              <BarcodeSvg
-                heightClass={isPrintMode ? (isMini ? 'h-[3.5mm]' : 'h-[5mm]') : isMini ? 'h-5' : 'h-6'}
-              />
-            </div>
-          )}
-        </div>
-      </div>
-    );
-  }
-
-  // 5. Minimalista (Classic clean thermal)
-  return (
-    <div className="w-full h-full flex flex-col justify-between text-black bg-white">
-      <div>
-        <div className="flex items-center justify-between gap-1 pb-0.5 border-b border-black">
-          <span
-            className={`font-display font-extrabold tracking-tight ${
-              isPrintMode ? (isMini ? 'text-[5.5pt]' : 'text-[7pt]') : isMini ? 'text-[10px]' : 'text-[11px]'
-            }`}
-          >
-            {showStore ? storeHeading : shortCode}
-          </span>
-          <span
-            className={`font-bold px-1 py-0.5 rounded ${
-              isPrintMode ? (isMini ? 'text-[5pt]' : 'text-[6.2pt] px-1.5') : isMini ? 'text-[9px]' : 'text-[10px] px-1.5'
-            } ${
-              device.condition === 'lacrado'
-                ? 'bg-black text-white'
-                : 'border border-black text-black'
-            }`}
-          >
-            {conditionText}
-          </span>
-        </div>
-
-        <p
-          className={`font-display font-extrabold leading-tight mt-0.5 truncate ${
-            isPrintMode ? (isMini ? 'text-[7.5pt]' : 'text-[9.5pt] mt-1') : isMini ? 'text-xs' : 'text-sm mt-1'
-          }`}
-        >
-          {formattedModel}
-        </p>
-        <p
-          className={`font-medium leading-tight truncate ${
-            isPrintMode ? (isMini ? 'text-[5.4pt]' : 'text-[6.8pt] mt-0.5') : isMini ? 'text-[10px]' : 'text-[11px] mt-0.5'
-          }`}
-        >
-          {specsText}
-        </p>
-      </div>
-
-      {showPrice && (
-        <div className="flex items-baseline justify-between gap-1">
-          <span
-            className={`font-mono-tabular font-extrabold leading-none ${
-              isPrintMode ? (isMini ? 'text-[8.2pt]' : 'text-[10.5pt]') : isMini ? 'text-sm' : 'text-base'
-            }`}
-          >
-            {priceText}
-          </span>
-          {device.notes && (
-            <span className={`truncate max-w-[45%] ${isPrintMode ? 'text-[4.8pt]' : 'text-[10px]'}`}>
-              {device.notes}
-            </span>
-          )}
-        </div>
-      )}
-
-      {showBarcode && (
-        <div className="flex flex-col items-center">
-          <BarcodeSvg
-            heightClass={isPrintMode ? (isMini ? 'h-[3.3mm]' : 'h-[5mm]') : isMini ? 'h-4' : 'h-6'}
-          />
-          <span
-            className={`font-mono-tabular font-semibold leading-none mt-0.5 ${
-              isPrintMode ? (isMini ? 'text-[4.6pt]' : 'text-[5.5pt]') : 'text-[9px]'
-            }`}
-          >
-            {shortCode}
-          </span>
-        </div>
-      )}
-    </div>
-  );
-}
-
-export function NiimbotLabelSheet({ device, settings, onClose, onNotify }: NiimbotLabelSheetProps) {
+  settings,
+  onClose,
+  onOpenL42Batch,
+  onNotify,
+}: NiimbotLabelSheetProps) {
   const [presetId, setPresetId] = useState<LabelPresetId>(settings.defaultLabelPresetId);
   const [styleId, setStyleId] = useState<LabelStyleId>(settings.defaultLabelStyleId);
   const [showStore, setShowStore] = useState(settings.labelShowStore);
@@ -526,7 +83,8 @@ export function NiimbotLabelSheet({ device, settings, onClose, onNotify }: Niimb
 
   const storeHeading = (settings.storeName || 'Lucca Cell').trim().toUpperCase() || 'LUCCA CELL';
   const shortCode = effectiveDevice ? getDeviceShortCode(effectiveDevice, settings.labelPrefix) : '';
-  const barcodeData = useMemo(() => encodeCode128B(shortCode || 'LUCCACELL'), [shortCode]);
+  const barcodeData = useMemo(() => buildBarcodeData(shortCode), [shortCode]);
+  const barcodeBars = barcodeData.bars;
 
   if (!effectiveDevice) return null;
 
@@ -619,15 +177,6 @@ export function NiimbotLabelSheet({ device, settings, onClose, onNotify }: Niimb
       onNotify('error', 'Não foi possível copiar o texto.');
     }
   };
-
-  let svgX = 0;
-  const barcodeBars: { x: number; w: number }[] = [];
-  for (const mod of barcodeData.modules) {
-    if (mod.isBar) {
-      barcodeBars.push({ x: svgX, w: mod.width });
-    }
-    svgX += mod.width;
-  }
 
   return (
     <>
@@ -753,7 +302,7 @@ export function NiimbotLabelSheet({ device, settings, onClose, onNotify }: Niimb
                         onClick={() => setSelectedColor(v.color)}
                         className={`min-h-[40px] px-2.5 rounded-xl text-xs font-semibold border transition-colors truncate ${
                           active
-                            ? 'bg-white text-black border-white'
+                            ? 'bg-[#D4AF37] text-black border-[#D4AF37]'
                             : 'bg-[#09090B] text-zinc-300 border-[#26262E] hover:border-zinc-500'
                         }`}
                       >
@@ -811,7 +360,7 @@ export function NiimbotLabelSheet({ device, settings, onClose, onNotify }: Niimb
                     onClick={() => handleSelectPreset(p)}
                     className={`min-h-[44px] px-2 rounded-xl text-xs font-mono-tabular font-semibold border transition-colors whitespace-nowrap ${
                       presetId === p.id
-                        ? 'bg-white text-black border-white'
+                        ? 'bg-[#D4AF37] text-black border-[#D4AF37]'
                         : 'bg-[#09090B] text-zinc-300 border-[#26262E] hover:border-zinc-500'
                     }`}
                   >
@@ -828,7 +377,7 @@ export function NiimbotLabelSheet({ device, settings, onClose, onNotify }: Niimb
                 onClick={() => setShowStore((v) => !v)}
                 className={`min-h-[44px] px-2 rounded-xl text-xs font-medium border transition-colors whitespace-nowrap ${
                   showStore
-                    ? 'bg-white text-black border-white'
+                    ? 'bg-[#D4AF37] text-black border-[#D4AF37]'
                     : 'bg-[#09090B] text-zinc-400 border-[#26262E]'
                 }`}
               >
@@ -839,7 +388,7 @@ export function NiimbotLabelSheet({ device, settings, onClose, onNotify }: Niimb
                 onClick={() => setShowPrice((v) => !v)}
                 className={`min-h-[44px] px-2 rounded-xl text-xs font-medium border transition-colors whitespace-nowrap ${
                   showPrice
-                    ? 'bg-white text-black border-white'
+                    ? 'bg-[#D4AF37] text-black border-[#D4AF37]'
                     : 'bg-[#09090B] text-zinc-400 border-[#26262E]'
                 }`}
               >
@@ -850,7 +399,7 @@ export function NiimbotLabelSheet({ device, settings, onClose, onNotify }: Niimb
                 onClick={() => setShowBarcode((v) => !v)}
                 className={`min-h-[44px] px-2 rounded-xl text-xs font-medium border transition-colors whitespace-nowrap ${
                   showBarcode
-                    ? 'bg-white text-black border-white'
+                    ? 'bg-[#D4AF37] text-black border-[#D4AF37]'
                     : 'bg-[#09090B] text-zinc-400 border-[#26262E]'
                 }`}
               >
@@ -861,6 +410,20 @@ export function NiimbotLabelSheet({ device, settings, onClose, onNotify }: Niimb
 
           {/* Sticky Action Footer */}
           <div className="px-4 sm:px-5 py-3.5 pb-safe border-t border-[#26262E] bg-[#121216] space-y-2 shrink-0">
+            {onOpenL42Batch && (
+              <button
+                type="button"
+                onClick={() => {
+                  const chosenColor = effectiveDevice.color;
+                  onClose();
+                  onOpenL42Batch(effectiveDevice, chosenColor);
+                }}
+                className="w-full min-h-[44px] px-3 rounded-xl bg-[#1A1A20] hover:bg-[#24242C] border border-[#D4AF37]/40 text-[#D4AF37] font-semibold text-xs flex items-center justify-center gap-2 transition-colors"
+              >
+                <Printer className="w-4 h-4 shrink-0" />
+                <span>Abrir na Central Elgin L42 Pro Full (3 colunas · lote)</span>
+              </button>
+            )}
             <div className="grid grid-cols-2 gap-2">
               {canShareFiles ? (
                 <button

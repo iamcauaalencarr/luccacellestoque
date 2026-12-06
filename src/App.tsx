@@ -37,6 +37,7 @@ import { SettingsView } from './components/SettingsView';
 import { DeviceFormSheet } from './components/DeviceFormSheet';
 import { SaleSheet } from './components/SaleSheet';
 import { NiimbotLabelSheet } from './components/NiimbotLabelSheet';
+import { BatchLabelSheet, buildLabelEntryKey } from './components/BatchLabelSheet';
 import { ReservationSheet } from './components/ReservationSheet';
 import { WarrantyReceiptSheet } from './components/WarrantyReceiptSheet';
 import { GoogleUsernameModal } from './components/GoogleUsernameModal';
@@ -78,6 +79,10 @@ function MainShell() {
   const [sellingDevice, setSellingDevice] = useState<DeviceItem | null>(null);
   const [reservingDevice, setReservingDevice] = useState<DeviceItem | null>(null);
   const [labelDevice, setLabelDevice] = useState<DeviceItem | null>(null);
+  const [batchLabelState, setBatchLabelState] = useState<{
+    open: boolean;
+    initialQuantities: Record<string, number>;
+  }>({ open: false, initialQuantities: {} });
   const [warrantyTarget, setWarrantyTarget] = useState<{
     sale: SaleRecord;
     justCompleted?: boolean;
@@ -431,7 +436,15 @@ function MainShell() {
               onReserveDevice={(device) => setReservingDevice(device)}
               onSellDevice={(device) => setSellingDevice(device)}
               onSimulateDevice={(device) => openSimulator(device)}
-              onPrintLabel={(device) => setLabelDevice(device)}
+              onPrintLabel={(device) => {
+                setBatchLabelState((prev) => ({ ...prev, open: false }));
+                setLabelDevice(device);
+              }}
+              onOpenBatchLabels={(initialQuantities) => {
+                setLabelDevice(null);
+                setWarrantyTarget(null);
+                setBatchLabelState({ open: true, initialQuantities });
+              }}
               onNotify={notify}
             />
           )}
@@ -598,6 +611,23 @@ function MainShell() {
       device={labelDevice}
       settings={settings}
       onClose={() => setLabelDevice(null)}
+      onOpenL42Batch={(device, color) => {
+        setLabelDevice(null);
+        setWarrantyTarget(null);
+        setBatchLabelState({
+          open: true,
+          initialQuantities: { [buildLabelEntryKey(device.id, color)]: 1 },
+        });
+      }}
+      onNotify={notify}
+    />
+
+    <BatchLabelSheet
+      open={batchLabelState.open}
+      devices={devices}
+      initialQuantities={batchLabelState.initialQuantities}
+      settings={settings}
+      onClose={() => setBatchLabelState((prev) => ({ ...prev, open: false }))}
       onNotify={notify}
     />
 

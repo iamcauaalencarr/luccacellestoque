@@ -10,6 +10,7 @@ import {
   Copy,
   CopyPlus,
   ListChecks,
+  Minus,
   MoreHorizontal,
   Pencil,
   Plus,
@@ -18,6 +19,7 @@ import {
   Share2,
   ShoppingBag,
   Smartphone,
+  Tag,
   Trash2,
   X,
 } from 'lucide-react';
@@ -46,6 +48,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { DeviceThumbnail } from './DeviceThumbnail';
 import { getAppleColorHex } from '../utils/appleImages';
 import { WhatsAppListSheet } from './WhatsAppListSheet';
+import { buildLabelEntryKey } from './BatchLabelSheet';
 
 type InventorySort = 'recentes' | 'menor_preco' | 'maior_preco' | 'modelo';
 
@@ -61,6 +64,7 @@ interface InventoryViewProps {
   onSellDevice: (device: DeviceItem) => void;
   onSimulateDevice: (device: DeviceItem) => void;
   onPrintLabel: (device: DeviceItem) => void;
+  onOpenBatchLabels: (initialQuantities: Record<string, number>) => void;
   onNotify: (type: 'success' | 'error' | 'info', text: string) => void;
 }
 
@@ -84,6 +88,7 @@ export function InventoryView({
   onSellDevice,
   onSimulateDevice,
   onPrintLabel,
+  onOpenBatchLabels,
   onNotify,
 }: InventoryViewProps) {
   const { profile } = useAuth();
@@ -106,6 +111,62 @@ export function InventoryView({
   const [showRestockList, setShowRestockList] = useState(false);
   const [previewColors, setPreviewColors] = useState<Record<string, string>>({});
   const [showWhatsAppList, setShowWhatsAppList] = useState(false);
+  const [labelSelectMode, setLabelSelectMode] = useState(false);
+  const [selectedLabelMap, setSelectedLabelMap] = useState<Record<string, number>>({});
+
+  const totalSelectedLabels = useMemo(
+    () => Object.values(selectedLabelMap).reduce((sum, n) => sum + (n > 0 ? n : 0), 0),
+    [selectedLabelMap]
+  );
+
+  const setSelectedLabelQty = (key: string, nextQty: number) => {
+    const clamped = Math.max(0, Math.min(200, Math.round(nextQty)));
+    setSelectedLabelMap((prev) => {
+      if (clamped === 0) {
+        const copy = { ...prev };
+        delete copy[key];
+        return copy;
+      }
+      return { ...prev, [key]: clamped };
+    });
+  };
+
+  const handleSelectVisibleOneEach = () => {
+    const next: Record<string, number> = { ...selectedLabelMap };
+    for (const d of filteredDevices) {
+      if (d.status === 'vendido') continue;
+      const activeColors = getAvailableColorVariants(d);
+      const color =
+        (d.status === 'reservado' && d.reservation?.reservedColor) ||
+        previewColors[d.id] ||
+        activeColors[0]?.color ||
+        formatTitleName(d.color);
+      const key = buildLabelEntryKey(d.id, color);
+      if (!next[key]) next[key] = 1;
+    }
+    setSelectedLabelMap(next);
+  };
+
+  const handleSelectVisibleMatchStock = () => {
+    const next: Record<string, number> = { ...selectedLabelMap };
+    for (const d of filteredDevices) {
+      if (d.status === 'vendido') continue;
+      if (d.condition === 'lacrado') {
+        const variants = getAvailableColorVariants(d);
+        if (variants.length > 0) {
+          for (const v of variants) {
+            next[buildLabelEntryKey(d.id, v.color)] = Math.max(1, v.quantity);
+          }
+          continue;
+        }
+      }
+      const color =
+        (d.status === 'reservado' && d.reservation?.reservedColor) ||
+        formatTitleName(d.color);
+      next[buildLabelEntryKey(d.id, color)] = 1;
+    }
+    setSelectedLabelMap(next);
+  };
 
   const summary = useMemo(() => {
     const available = devices.filter((d) => d.status === 'disponivel');
@@ -292,13 +353,31 @@ export function InventoryView({
         </div>
 
         <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 shrink-0">
+          {(summary.totalAvailable > 0 || summary.reservedCount > 0) && (
+            <button
+              type="button"
+              onClick={() => {
+                setExpandedActionsId(null);
+                setConfirmDeleteId(null);
+                setLabelSelectMode((v) => !v);
+              }}
+              aria-pressed={labelSelectMode}
+              className={`min-h-[44px] px-3.5 py-2.5 rounded-xl font-semibold text-sm flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0 border ${
+                labelSelectMode
+                  ? 'bg-[#D4AF37]/15 border-[#D4AF37] text-[#D4AF37]'
+                  : 'bg-[#1A1A20] hover:bg-[#24242C] border-[#26262E] text-white'
+              } ${summary.totalAvailable === 0 && !isAdmin ? 'col-span-2 sm:w-auto' : ''}`}
+            >
+              <Tag className="w-4 h-4 text-[#D4AF37] shrink-0" />
+              <span>{labelSelectMode ? 'Sair Etiquetas' : 'Etiquetas L42'}</span>
+            </button>
+          )}
+
           {summary.totalAvailable > 0 && (
             <button
               type="button"
               onClick={() => setShowWhatsAppList(true)}
-              className={`min-h-[44px] px-3.5 py-2.5 rounded-xl bg-[#1A1A20] hover:bg-[#24242C] border border-[#26262E] text-white font-semibold text-sm flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0 ${
-                !isAdmin ? 'col-span-2 sm:w-auto' : ''
-              }`}
+              className="min-h-[44px] px-3.5 py-2.5 rounded-xl bg-[#1A1A20] hover:bg-[#24242C] border border-[#26262E] text-white font-semibold text-sm flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0"
             >
               <ListChecks className="w-4 h-4 text-[#D4AF37] shrink-0" />
               <span>Lista WhatsApp</span>
@@ -309,9 +388,7 @@ export function InventoryView({
             <button
               type="button"
               onClick={onAddDevice}
-              className={`min-h-[44px] px-4 py-2.5 rounded-xl bg-[#D4AF37] hover:bg-[#E5C158] text-black font-semibold text-sm flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0 active:scale-[0.98] ${
-                summary.totalAvailable === 0 ? 'col-span-2 sm:w-auto' : ''
-              }`}
+              className="col-span-2 sm:w-auto min-h-[44px] px-4 py-2.5 rounded-xl bg-[#D4AF37] hover:bg-[#E5C158] text-black font-semibold text-sm flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0 active:scale-[0.98]"
             >
               <Plus className="w-4 h-4 shrink-0" />
               <span>Novo Aparelho</span>
@@ -563,6 +640,46 @@ export function InventoryView({
         </div>
       </div>
 
+      {/* Label Batch Selection Toolbar */}
+      {labelSelectMode && (
+        <div className="bg-[#17150F] border border-[#D4AF37]/45 rounded-2xl p-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+          <div className="min-w-0">
+            <p className="text-xs sm:text-sm font-semibold text-[#D4AF37]">
+              Modo Seleção de Etiquetas · Elgin L42 Pro Full (3 colunas)
+            </p>
+            <p className="text-[11px] text-zinc-300">
+              Selecione os aparelhos e ajuste a quantidade de etiquetas para imprimir em lote.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={handleSelectVisibleOneEach}
+              className="min-h-[36px] px-2.5 rounded-xl bg-[#1A1A20] hover:bg-[#24242C] border border-[#26262E] text-xs font-medium text-white transition-colors"
+            >
+              1 por visível
+            </button>
+            <button
+              type="button"
+              onClick={handleSelectVisibleMatchStock}
+              className="min-h-[36px] px-2.5 rounded-xl bg-[#1A1A20] hover:bg-[#24242C] border border-[#26262E] text-xs font-medium text-[#D4AF37] transition-colors"
+            >
+              Igual ao estoque
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedLabelMap({});
+                setLabelSelectMode(false);
+              }}
+              className="min-h-[36px] px-2.5 rounded-xl text-xs font-medium text-zinc-400 hover:text-white transition-colors"
+            >
+              Cancelar
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Loading Skeleton */}
       {loading ? (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
@@ -633,11 +750,21 @@ export function InventoryView({
             const canFinalizeReserved =
               isReserved &&
               (isAdmin || device.reservation?.reservedBy === profile?.uid);
+            const activeLabelKey = buildLabelEntryKey(device.id, selectedPreviewColor);
+            const selectedQtyForPreview = selectedLabelMap[activeLabelKey] || 0;
+            const totalSelectedOnDevice = Object.entries(selectedLabelMap).reduce(
+              (acc, [k, qty]) => (k.startsWith(`${device.id}::`) && qty > 0 ? acc + qty : acc),
+              0
+            );
 
             return (
               <article
                 key={device.id}
-                className="bg-[#121216] border border-[#26262E] rounded-2xl p-4 flex flex-col justify-between gap-4"
+                className={`rounded-2xl p-4 flex flex-col justify-between gap-4 border transition-colors ${
+                  labelSelectMode && totalSelectedOnDevice > 0
+                    ? 'bg-[#16140F] border-[#D4AF37]'
+                    : 'bg-[#121216] border-[#26262E]'
+                }`}
               >
                 <div className="flex items-start gap-3.5 min-w-0">
                   <DeviceThumbnail
@@ -743,6 +870,9 @@ export function InventoryView({
                           const isPreviewed = selectedPreviewColor === v.color;
                           const swatchHex = getAppleColorHex(v.color, device.model);
                           const isLow = v.quantity <= (settings.lowStockThreshold ?? 1);
+                          const queuedQty = labelSelectMode
+                            ? selectedLabelMap[buildLabelEntryKey(device.id, v.color)] || 0
+                            : 0;
                           return (
                             <button
                               key={v.color}
@@ -754,9 +884,11 @@ export function InventoryView({
                               className={`min-h-[32px] px-2 py-1 rounded-lg text-xs border transition-colors inline-flex items-center gap-1.5 ${
                                 isPreviewed
                                   ? 'bg-[#1A1A20] border-[#D4AF37] text-white font-medium'
-                                  : isLow
-                                    ? 'bg-[#09090B] border-amber-500/40 text-amber-200 hover:border-amber-400'
-                                    : 'bg-[#09090B] border-[#26262E] text-zinc-300 hover:border-zinc-500'
+                                  : queuedQty > 0
+                                    ? 'bg-[#17150F] border-[#D4AF37]/60 text-[#D4AF37]'
+                                    : isLow
+                                      ? 'bg-[#09090B] border-amber-500/40 text-amber-200 hover:border-amber-400'
+                                      : 'bg-[#09090B] border-[#26262E] text-zinc-300 hover:border-zinc-500'
                               }`}
                             >
                               {swatchHex && (
@@ -774,6 +906,11 @@ export function InventoryView({
                               >
                                 ({v.quantity})
                               </span>
+                              {queuedQty > 0 && (
+                                <span className="px-1 py-0.2 rounded bg-[#D4AF37] text-black font-mono-tabular text-[10px] font-bold leading-tight">
+                                  {queuedQty}×
+                                </span>
+                              )}
                             </button>
                           );
                         })}
@@ -799,7 +936,65 @@ export function InventoryView({
 
                 {/* Footer / Actions */}
                 <div className="pt-3 border-t border-[#202028] flex items-center justify-between gap-2">
-                  {isAvailable ? (
+                  {labelSelectMode && (isAvailable || isReserved) ? (
+                    <div className="w-full flex items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSelectedLabelQty(
+                            activeLabelKey,
+                            selectedQtyForPreview > 0 ? 0 : 1
+                          )
+                        }
+                        className={`flex-1 min-h-[44px] px-3 rounded-xl text-xs font-semibold border flex items-center justify-center gap-2 transition-colors ${
+                          selectedQtyForPreview > 0
+                            ? 'bg-[#D4AF37]/15 border-[#D4AF37] text-[#D4AF37]'
+                            : 'bg-[#1A1A20] hover:bg-[#24242C] border-[#26262E] text-white'
+                        }`}
+                      >
+                        <span
+                          className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 ${
+                            selectedQtyForPreview > 0
+                              ? 'bg-[#D4AF37] border-[#D4AF37] text-black'
+                              : 'border-zinc-500'
+                          }`}
+                        >
+                          {selectedQtyForPreview > 0 && <Check className="w-3 h-3 stroke-[3]" />}
+                        </span>
+                        <span className="truncate">
+                          {selectedQtyForPreview > 0
+                            ? `${selectedPreviewColor}: ${selectedQtyForPreview}×`
+                            : `Selecionar ${selectedPreviewColor}`}
+                        </span>
+                      </button>
+
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          aria-label={`Diminuir etiquetas de ${device.model}`}
+                          onClick={() =>
+                            setSelectedLabelQty(activeLabelKey, selectedQtyForPreview - 1)
+                          }
+                          className="w-10 h-11 rounded-xl bg-[#1A1A20] hover:bg-[#24242C] text-zinc-200 flex items-center justify-center transition-colors"
+                        >
+                          <Minus className="w-4 h-4" />
+                        </button>
+                        <span className="w-7 text-center font-mono-tabular text-xs font-bold text-white">
+                          {selectedQtyForPreview}
+                        </span>
+                        <button
+                          type="button"
+                          aria-label={`Aumentar etiquetas de ${device.model}`}
+                          onClick={() =>
+                            setSelectedLabelQty(activeLabelKey, selectedQtyForPreview + 1)
+                          }
+                          className="w-10 h-11 rounded-xl bg-[#1A1A20] hover:bg-[#24242C] text-zinc-200 flex items-center justify-center transition-colors"
+                        >
+                          <Plus className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+                  ) : isAvailable ? (
                     isAdmin && isConfirmingDelete ? (
                       <div className="w-full flex flex-wrap items-center justify-between gap-2">
                         <span className="text-xs text-red-300 font-medium whitespace-nowrap">
@@ -992,6 +1187,40 @@ export function InventoryView({
               </article>
             );
           })}
+        </div>
+      )}
+
+      {labelSelectMode && (
+        <div className="sticky bottom-[calc(3.85rem+env(safe-area-inset-bottom))] lg:bottom-4 z-30 bg-[#121216]/95 backdrop-blur-md border border-[#D4AF37]/50 rounded-2xl p-3 sm:px-4 shadow-2xl flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-xs sm:text-sm font-bold text-white truncate">
+              {totalSelectedLabels} {totalSelectedLabels === 1 ? 'etiqueta selecionada' : 'etiquetas selecionadas'}
+            </p>
+            <p className="text-[11px] text-zinc-400 font-mono-tabular truncate">
+              {totalSelectedLabels > 0
+                ? `${Math.ceil(totalSelectedLabels / 3)} ${Math.ceil(totalSelectedLabels / 3) === 1 ? 'carreira' : 'carreiras'} no rolo 3 colunas`
+                : 'Toque nos aparelhos acima ou abra a Central'}
+            </p>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            {totalSelectedLabels > 0 && (
+              <button
+                type="button"
+                onClick={() => setSelectedLabelMap({})}
+                className="min-h-[42px] px-3 rounded-xl bg-[#1A1A20] hover:bg-[#24242C] text-xs font-medium text-zinc-300 transition-colors"
+              >
+                Limpar
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => onOpenBatchLabels(selectedLabelMap)}
+              className="min-h-[42px] px-4 rounded-xl bg-[#D4AF37] hover:bg-[#E5C158] text-black font-bold text-xs sm:text-sm inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+            >
+              <Printer className="w-4 h-4 shrink-0" />
+              <span>{totalSelectedLabels > 0 ? `Imprimir (${totalSelectedLabels})` : 'Abrir Central'}</span>
+            </button>
+          </div>
         </div>
       )}
 
