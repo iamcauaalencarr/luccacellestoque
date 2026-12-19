@@ -8,7 +8,7 @@ interface AuditViewProps {
   loading: boolean;
 }
 
-type ActionGroup = 'todas' | 'vendas' | 'estoque' | 'sistema';
+type ActionGroup = 'todas' | 'vendas' | 'estoque' | 'reparos' | 'sistema';
 
 export function AuditView({ logs, loading }: AuditViewProps) {
   const [group, setGroup] = useState<ActionGroup>('todas');
@@ -18,6 +18,12 @@ export function AuditView({ logs, loading }: AuditViewProps) {
     const q = search.trim().toLowerCase();
     return logs.filter((log) => {
       if (group === 'vendas' && log.action !== 'REGISTER_SALE') return false;
+      if (
+        group === 'reparos' &&
+        !['CREATE_REPAIR', 'UPDATE_REPAIR', 'DELETE_REPAIR'].includes(log.action)
+      ) {
+        return false;
+      }
       if (
         group === 'estoque' &&
         ![
@@ -78,12 +84,13 @@ export function AuditView({ logs, loading }: AuditViewProps) {
           )}
         </div>
 
-        <div className="grid grid-cols-4 gap-1 p-1 bg-[#121216] border border-[#26262E] rounded-xl md:w-auto shrink-0">
+        <div className="grid grid-cols-5 gap-1 p-1 bg-[#121216] border border-[#26262E] rounded-xl md:w-auto shrink-0">
           {(
             [
               { id: 'todas', label: 'Tudo' },
               { id: 'vendas', label: 'Vendas' },
               { id: 'estoque', label: 'Estoque' },
+              { id: 'reparos', label: 'Reparos' },
               { id: 'sistema', label: 'Sistema' },
             ] as const
           ).map((item) => (

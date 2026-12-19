@@ -215,13 +215,100 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidTrackingToken(token) {
+      return token is string && token.size() >= 24 && token.size() <= 96 && token.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidRepairStatus(status) {
+      return status in ['recebido', 'em_analise', 'aguardando_peca', 'em_reparo', 'pronto', 'entregue', 'cancelado'];
+    }
+
+    function isValidRepairTimelineEntry(entry) {
+      return entry is map
+        && entry.keys().hasAll(['status', 'label', 'at'])
+        && entry.keys().hasOnly(['status', 'label', 'note', 'at'])
+        && isValidRepairStatus(entry.status)
+        && entry.label is string && entry.label.size() >= 2 && entry.label.size() <= 80
+        && (!('note' in entry) || (entry.note is string && entry.note.size() <= 240))
+        && entry.at is string && entry.at.size() >= 10 && entry.at.size() <= 40;
+    }
+
+    function isValidRepairTimeline(timeline) {
+      return timeline is list
+        && timeline.size() >= 1
+        && timeline.size() <= 10
+        && isValidRepairTimelineEntry(timeline[0])
+        && (timeline.size() < 2 || isValidRepairTimelineEntry(timeline[1]))
+        && (timeline.size() < 3 || isValidRepairTimelineEntry(timeline[2]))
+        && (timeline.size() < 4 || isValidRepairTimelineEntry(timeline[3]))
+        && (timeline.size() < 5 || isValidRepairTimelineEntry(timeline[4]))
+        && (timeline.size() < 6 || isValidRepairTimelineEntry(timeline[5]))
+        && (timeline.size() < 7 || isValidRepairTimelineEntry(timeline[6]))
+        && (timeline.size() < 8 || isValidRepairTimelineEntry(timeline[7]))
+        && (timeline.size() < 9 || isValidRepairTimelineEntry(timeline[8]))
+        && (timeline.size() < 10 || isValidRepairTimelineEntry(timeline[9]));
+    }
+
+    function isValidRepairOrder(data) {
+      return data.keys().hasAll(['orderCode', 'trackingToken', 'customerName', 'customerPhone', 'deviceModel', 'problemDescription', 'status', 'timeline', 'createdBy', 'createdByName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['orderCode', 'trackingToken', 'customerName', 'customerPhone', 'deviceModel', 'deviceStorageGb', 'deviceColor', 'imei', 'problemDescription', 'publicNotes', 'internalNotes', 'status', 'estimatedPrice', 'finalPrice', 'warrantyDays', 'estimatedReadyLabel', 'timeline', 'createdBy', 'createdByName', 'createdAt', 'updatedAt', 'readyAt', 'deliveredAt'])
+        && data.orderCode is string && data.orderCode.size() >= 3 && data.orderCode.size() <= 20
+        && isValidTrackingToken(data.trackingToken)
+        && data.customerName is string && data.customerName.size() >= 2 && data.customerName.size() <= 80
+        && data.customerPhone is string && data.customerPhone.size() >= 8 && data.customerPhone.size() <= 30
+        && data.deviceModel is string && data.deviceModel.size() >= 2 && data.deviceModel.size() <= 80
+        && (!('deviceStorageGb' in data) || (data.deviceStorageGb is int && data.deviceStorageGb >= 16 && data.deviceStorageGb <= 4096))
+        && (!('deviceColor' in data) || (data.deviceColor is string && data.deviceColor.size() >= 2 && data.deviceColor.size() <= 40))
+        && (!('imei' in data) || (data.imei is string && data.imei.size() <= 32))
+        && data.problemDescription is string && data.problemDescription.size() >= 3 && data.problemDescription.size() <= 400
+        && (!('publicNotes' in data) || (data.publicNotes is string && data.publicNotes.size() <= 400))
+        && (!('internalNotes' in data) || (data.internalNotes is string && data.internalNotes.size() <= 400))
+        && isValidRepairStatus(data.status)
+        && (!('estimatedPrice' in data) || ((data.estimatedPrice is int || data.estimatedPrice is float) && data.estimatedPrice >= 0 && data.estimatedPrice <= 500000))
+        && (!('finalPrice' in data) || ((data.finalPrice is int || data.finalPrice is float) && data.finalPrice >= 0 && data.finalPrice <= 500000))
+        && (!('warrantyDays' in data) || (data.warrantyDays is int && data.warrantyDays >= 0 && data.warrantyDays <= 1095))
+        && (!('estimatedReadyLabel' in data) || (data.estimatedReadyLabel is string && data.estimatedReadyLabel.size() <= 60))
+        && isValidRepairTimeline(data.timeline)
+        && isValidId(data.createdBy)
+        && data.createdByName is string && data.createdByName.size() >= 2 && data.createdByName.size() <= 80
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && (!('readyAt' in data) || data.readyAt is timestamp)
+        && (!('deliveredAt' in data) || data.deliveredAt is timestamp);
+    }
+
+    function isValidRepairTracking(data) {
+      return data.keys().hasAll(['orderCode', 'customerFirstName', 'deviceModel', 'problemSummary', 'status', 'storeName', 'timeline', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['orderCode', 'customerFirstName', 'deviceModel', 'deviceStorageGb', 'deviceColor', 'problemSummary', 'publicNotes', 'status', 'estimatedPrice', 'finalPrice', 'warrantyDays', 'estimatedReadyLabel', 'storeName', 'storePhone', 'storeAddress', 'timeline', 'createdAt', 'updatedAt', 'readyAt', 'deliveredAt'])
+        && data.orderCode is string && data.orderCode.size() >= 3 && data.orderCode.size() <= 20
+        && data.customerFirstName is string && data.customerFirstName.size() >= 1 && data.customerFirstName.size() <= 40
+        && data.deviceModel is string && data.deviceModel.size() >= 2 && data.deviceModel.size() <= 80
+        && (!('deviceStorageGb' in data) || (data.deviceStorageGb is int && data.deviceStorageGb >= 16 && data.deviceStorageGb <= 4096))
+        && (!('deviceColor' in data) || (data.deviceColor is string && data.deviceColor.size() >= 2 && data.deviceColor.size() <= 40))
+        && data.problemSummary is string && data.problemSummary.size() >= 3 && data.problemSummary.size() <= 400
+        && (!('publicNotes' in data) || (data.publicNotes is string && data.publicNotes.size() <= 400))
+        && isValidRepairStatus(data.status)
+        && (!('estimatedPrice' in data) || ((data.estimatedPrice is int || data.estimatedPrice is float) && data.estimatedPrice >= 0 && data.estimatedPrice <= 500000))
+        && (!('finalPrice' in data) || ((data.finalPrice is int || data.finalPrice is float) && data.finalPrice >= 0 && data.finalPrice <= 500000))
+        && (!('warrantyDays' in data) || (data.warrantyDays is int && data.warrantyDays >= 0 && data.warrantyDays <= 1095))
+        && (!('estimatedReadyLabel' in data) || (data.estimatedReadyLabel is string && data.estimatedReadyLabel.size() <= 60))
+        && data.storeName is string && data.storeName.size() >= 2 && data.storeName.size() <= 40
+        && (!('storePhone' in data) || (data.storePhone is string && data.storePhone.size() <= 30))
+        && (!('storeAddress' in data) || (data.storeAddress is string && data.storeAddress.size() <= 120))
+        && isValidRepairTimeline(data.timeline)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && (!('readyAt' in data) || data.readyAt is timestamp)
+        && (!('deliveredAt' in data) || data.deliveredAt is timestamp);
+    }
+
     function isValidAuditLog(data) {
       return data.keys().hasAll(['actorId', 'actorName', 'actorRole', 'action', 'targetId', 'summary', 'createdAt'])
         && data.keys().hasOnly(['actorId', 'actorName', 'actorRole', 'action', 'targetId', 'summary', 'createdAt'])
         && isValidId(data.actorId)
         && data.actorName is string && data.actorName.size() >= 2 && data.actorName.size() <= 80
         && data.actorRole in ['admin', 'vendedor']
-        && data.action in ['CREATE_DEVICE', 'UPDATE_DEVICE', 'DELETE_DEVICE', 'RESERVE_DEVICE', 'RELEASE_RESERVATION', 'REGISTER_SALE', 'CREATE_USER', 'UPDATE_USER_STATUS', 'UPDATE_SETTINGS']
+        && data.action in ['CREATE_DEVICE', 'UPDATE_DEVICE', 'DELETE_DEVICE', 'RESERVE_DEVICE', 'RELEASE_RESERVATION', 'REGISTER_SALE', 'CREATE_REPAIR', 'UPDATE_REPAIR', 'DELETE_REPAIR', 'CREATE_USER', 'UPDATE_USER_STATUS', 'UPDATE_SETTINGS']
         && isValidId(data.targetId)
         && data.summary is string && data.summary.size() >= 3 && data.summary.size() <= 240
         && data.createdAt is timestamp;
@@ -532,6 +619,46 @@ service cloud.firestore {
         && isAdmin()
         && isValidStoreSettings(incoming());
       allow delete: if false;
+    }
+
+    // 7. Repair Orders (Assistência Técnica — Staff Only, PII isolated)
+    match /repairs/{repairId} {
+      allow get: if isValidId(repairId) && isActiveStaff();
+      allow list: if isActiveStaff();
+      allow create: if isValidId(repairId)
+        && isActiveStaff()
+        && isValidRepairOrder(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && existsAfter(/databases/$(database)/documents/repairTracking/$(incoming().trackingToken));
+      allow update: if isValidId(repairId)
+        && isActiveStaff()
+        && isValidRepairOrder(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().trackingToken == existing().trackingToken
+        && incoming().orderCode == existing().orderCode
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(repairId) && isAdmin();
+    }
+
+    // 8. Customer-Safe Repair Tracking Projection (Capability-Token Single-Doc Get Only)
+    match /repairTracking/{trackingToken} {
+      allow get: if isValidTrackingToken(trackingToken);
+      allow list: if false;
+      allow create: if isValidTrackingToken(trackingToken)
+        && isActiveStaff()
+        && isValidRepairTracking(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidTrackingToken(trackingToken)
+        && isActiveStaff()
+        && isValidRepairTracking(incoming())
+        && incoming().orderCode == existing().orderCode
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidTrackingToken(trackingToken) && isAdmin();
     }
   }
 }

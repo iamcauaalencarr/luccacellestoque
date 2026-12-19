@@ -6,9 +6,12 @@ import {
   History,
   Info,
   LogOut,
+  MoreHorizontal,
   Settings,
   Smartphone,
   Users,
+  Wrench,
+  X,
   XCircle,
 } from 'lucide-react';
 import { collection, doc, limit, onSnapshot, orderBy, query, where } from 'firebase/firestore';
@@ -20,6 +23,7 @@ import {
   type AppTab,
   type AuditLogRecord,
   type DeviceItem,
+  type RepairOrder,
   type SaleRecord,
   type StaffDirectoryMember,
   type StoreSettings,
@@ -42,6 +46,20 @@ import { ReservationSheet } from './components/ReservationSheet';
 import { WarrantyReceiptSheet } from './components/WarrantyReceiptSheet';
 import { GoogleUsernameModal } from './components/GoogleUsernameModal';
 import { SaleSimulatorSheet } from './components/SaleSimulatorSheet';
+import { RepairsView } from './components/RepairsView';
+import { RepairFormSheet } from './components/RepairFormSheet';
+import { RepairDetailSheet } from './components/RepairDetailSheet';
+import { RepairTrackingPage } from './components/RepairTrackingPage';
+
+function extractRepairTrackingToken(pathname: string): string | null {
+  const match = /^\/reparo\/([^/]+)\/?$/.exec(pathname);
+  if (!match) return null;
+  try {
+    return decodeURIComponent(match[1]);
+  } catch {
+    return match[1];
+  }
+}
 
 function StoreBrand({ name, className = '' }: { name: string; className?: string }) {
   const parts = name.trim().split(/\s+/).filter(Boolean);
@@ -67,11 +85,18 @@ function MainShell() {
   const [userPrefs, setUserPrefs] = useState<UserPreferences>(DEFAULT_USER_PREFERENCES);
   const [prefsLoadedForUid, setPrefsLoadedForUid] = useState<string | null>(null);
   const [devices, setDevices] = useState<DeviceItem[]>([]);
+  const [repairs, setRepairs] = useState<RepairOrder[]>([]);
   const [sales, setSales] = useState<SaleRecord[]>([]);
   const [staff, setStaff] = useState<StaffDirectoryMember[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLogRecord[]>([]);
   const [settings, setSettings] = useState<StoreSettings>(DEFAULT_STORE_SETTINGS);
   const [loadingData, setLoadingData] = useState(true);
+  const [loadingRepairs, setLoadingRepairs] = useState(true);
+
+  const [repairFormOpen, setRepairFormOpen] = useState(false);
+  const [editingRepair, setEditingRepair] = useState<RepairOrder | null>(null);
+  const [selectedRepairId, setSelectedRepairId] = useState<string | null>(null);
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
 
   const [deviceSheetOpen, setDeviceSheetOpen] = useState(false);
   const [editingDevice, setEditingDevice] = useState<DeviceItem | null>(null);
@@ -138,6 +163,7 @@ function MainShell() {
   useEffect(() => {
     if (!isStaffReady || !profile) {
       setDevices([]);
+      setRepairs([]);
       setSales([]);
       setStaff([]);
       setAuditLogs([]);
@@ -146,6 +172,22 @@ function MainShell() {
     }
 
     setLoadingData(true);
+    setLoadingRepairs(true);
+
+    const repairsQuery = query(collection(db, 'repairs'), orderBy('createdAt', 'desc'));
+    const unsubRepairs = onSnapshot(
+      repairsQuery,
+      (snap) => {
+        setRepairs(
+          snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<RepairOrder, 'id'>) }))
+        );
+        setLoadingRepairs(false);
+      },
+      (err) => {
+        logFirestoreError(err, OperationType.LIST, 'repairs');
+        setLoadingRepairs(false);
+      }
+    );
 
     const devicesQuery = query(collection(db, 'devices'), orderBy('createdAt', 'desc'));
     const unsubDevices = onSnapshot(
@@ -232,6 +274,7 @@ function MainShell() {
 
     return () => {
       unsubDevices();
+      unsubRepairs();
       unsubSales();
       unsubStaff();
       unsubSettings();
@@ -262,8 +305,21 @@ function MainShell() {
   }
 
   type NavEntry =
-    | { kind: 'tab'; id: AppTab; label: string; icon: React.ComponentType<{ className?: string }> }
-    | { kind: 'action'; id: 'simular'; label: string; icon: React.ComponentType<{ className?: string }> };
+    | {
+        kind: 'tab';
+        id: AppTab;
+        label: string;
+        icon: React.ComponentType<{ className?: string }>;
+        badge?: number;
+      }
+    | { kind: 'action'; id: 'simular' | 'mais'; label: string; icon: React.ComponentType<{ className?: string }> };
+
+  const openRepairsCount = repairs.filter(
+    (r) => r.status !== 'entregue' && r.status !== 'cancelado'
+  ).length;
+  const selectedRepair = selectedRepairId
+    ? repairs.find((r) => r.id === selectedRepairId) || null
+    : null;
 
   const openSimulator = (device: DeviceItem | null = null) => {
     setSimulatorDevice(device);
@@ -273,6 +329,13 @@ function MainShell() {
   const desktopNavItems: NavEntry[] = isAdmin
     ? [
         { kind: 'tab', id: 'estoque', label: 'Estoque', icon: Smartphone },
+        {
+          kind: 'tab',
+          id: 'reparos',
+          label: 'Reparos',
+          icon: Wrench,
+          badge: openRepairsCount > 0 ? openRepairsCount : undefined,
+        },
         { kind: 'tab', id: 'relatorios', label: 'Relatórios', icon: BarChart3 },
         { kind: 'action', id: 'simular', label: 'Simular', icon: Calculator },
         { kind: 'tab', id: 'equipe', label: 'Equipe', icon: Users },
@@ -281,6 +344,13 @@ function MainShell() {
       ]
     : [
         { kind: 'tab', id: 'estoque', label: 'Estoque', icon: Smartphone },
+        {
+          kind: 'tab',
+          id: 'reparos',
+          label: 'Reparos',
+          icon: Wrench,
+          badge: openRepairsCount > 0 ? openRepairsCount : undefined,
+        },
         { kind: 'tab', id: 'relatorios', label: 'Relatórios', icon: BarChart3 },
         { kind: 'action', id: 'simular', label: 'Simular', icon: Calculator },
         { kind: 'tab', id: 'config', label: 'Configurações', icon: Settings },
@@ -289,15 +359,28 @@ function MainShell() {
   const mobileNavItems: NavEntry[] = isAdmin
     ? [
         { kind: 'tab', id: 'estoque', label: 'Estoque', icon: Smartphone },
-        { kind: 'tab', id: 'relatorios', label: 'Relatórios', icon: BarChart3 },
+        {
+          kind: 'tab',
+          id: 'reparos',
+          label: 'Reparos',
+          icon: Wrench,
+          badge: openRepairsCount > 0 ? openRepairsCount : undefined,
+        },
         { kind: 'action', id: 'simular', label: 'Simular', icon: Calculator },
-        { kind: 'tab', id: 'equipe', label: 'Equipe', icon: Users },
-        { kind: 'tab', id: 'auditoria', label: 'Auditoria', icon: History },
+        { kind: 'tab', id: 'relatorios', label: 'Relatórios', icon: BarChart3 },
+        { kind: 'action', id: 'mais', label: 'Mais', icon: MoreHorizontal },
       ]
     : [
         { kind: 'tab', id: 'estoque', label: 'Estoque', icon: Smartphone },
-        { kind: 'tab', id: 'relatorios', label: 'Relatórios', icon: BarChart3 },
+        {
+          kind: 'tab',
+          id: 'reparos',
+          label: 'Reparos',
+          icon: Wrench,
+          badge: openRepairsCount > 0 ? openRepairsCount : undefined,
+        },
         { kind: 'action', id: 'simular', label: 'Simular', icon: Calculator },
+        { kind: 'tab', id: 'relatorios', label: 'Relatórios', icon: BarChart3 },
         { kind: 'tab', id: 'config', label: 'Config.', icon: Settings },
       ];
 
@@ -347,7 +430,16 @@ function MainShell() {
                     }`}
                   >
                     <Icon className="w-4 h-4 shrink-0" />
-                    <span>{item.label}</span>
+                    <span className="flex-1 text-left">{item.label}</span>
+                    {item.badge !== undefined && (
+                      <span
+                        className={`text-[10px] font-mono-tabular font-bold px-1.5 py-0.5 rounded-full ${
+                          active ? 'bg-black/20 text-black' : 'bg-[#D4AF37]/20 text-[#D4AF37]'
+                        }`}
+                      >
+                        {item.badge}
+                      </span>
+                    )}
                   </button>
                 );
               })}
@@ -449,6 +541,20 @@ function MainShell() {
             />
           )}
 
+          {activeTab === 'reparos' && (
+            <RepairsView
+              repairs={repairs}
+              settings={settings}
+              loading={loadingRepairs}
+              onAddRepair={() => {
+                setEditingRepair(null);
+                setRepairFormOpen(true);
+              }}
+              onSelectRepair={(repair) => setSelectedRepairId(repair.id)}
+              onNotify={notify}
+            />
+          )}
+
           {activeTab === 'relatorios' && (
             <ReportsView
               devices={devices}
@@ -496,6 +602,32 @@ function MainShell() {
         >
           {mobileNavItems.map((item) => {
             const Icon = item.icon;
+            if (item.kind === 'action' && item.id === 'mais') {
+              const moreActive =
+                activeTab === 'equipe' || activeTab === 'auditoria' || activeTab === 'config';
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setMoreMenuOpen(true)}
+                  aria-label="Mais opções"
+                  className={`relative min-h-[44px] px-0.5 flex flex-col items-center justify-center gap-0.5 transition-colors active:scale-95 ${
+                    moreActive ? 'text-[#D4AF37]' : 'text-zinc-500 hover:text-zinc-200'
+                  }`}
+                >
+                  {moreActive && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute top-0 left-1/2 -translate-x-1/2 w-7 h-0.5 rounded-full bg-[#D4AF37]"
+                    />
+                  )}
+                  <Icon className="w-[18px] h-[18px]" />
+                  <span className="text-[10px] sm:text-[11px] font-medium tracking-tight whitespace-nowrap">
+                    {item.label}
+                  </span>
+                </button>
+              );
+            }
             if (item.kind === 'action') {
               return (
                 <button
@@ -537,6 +669,11 @@ function MainShell() {
                   />
                 )}
                 <Icon className="w-[18px] h-[18px]" />
+                {item.badge !== undefined && (
+                  <span className="absolute top-1 right-2 min-w-[16px] h-4 px-1 rounded-full bg-[#D4AF37] text-black text-[9px] font-mono-tabular font-bold flex items-center justify-center leading-none">
+                    {item.badge > 99 ? '99+' : item.badge}
+                  </span>
+                )}
                 <span className="text-[10px] sm:text-[11px] font-medium tracking-tight whitespace-nowrap">
                   {item.label}
                 </span>
@@ -661,11 +798,108 @@ function MainShell() {
       onProceedToReserve={(d) => setReservingDevice(d)}
       onNotify={notify}
     />
+
+    <RepairFormSheet
+      open={repairFormOpen}
+      editingRepair={editingRepair}
+      settings={settings}
+      onClose={() => {
+        setRepairFormOpen(false);
+        setEditingRepair(null);
+      }}
+      onCreated={(created) => {
+        setSelectedRepairId(created.id);
+        notify('success', `OS ${created.orderCode} criada! Link pronto para enviar ao cliente.`);
+      }}
+      onUpdated={(msg) => notify('success', msg)}
+      onError={(msg) => notify('error', msg)}
+    />
+
+    <RepairDetailSheet
+      repair={selectedRepair}
+      settings={settings}
+      onClose={() => setSelectedRepairId(null)}
+      onEdit={(repair) => {
+        setSelectedRepairId(null);
+        setEditingRepair(repair);
+        setRepairFormOpen(true);
+      }}
+      onNotify={notify}
+    />
+
+    {moreMenuOpen && isAdmin && (
+      <div
+        className="lg:hidden fixed inset-0 z-50 flex items-end bg-black/70 backdrop-blur-sm"
+        role="dialog"
+        aria-modal="true"
+        onClick={() => setMoreMenuOpen(false)}
+      >
+        <div
+          className="w-full rounded-t-3xl bg-[#121216] border-t border-[#26262E] p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] space-y-3"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="flex items-center justify-between pb-2 border-b border-[#26262E]">
+            <h2 className="font-display text-base font-bold text-white">Mais opções</h2>
+            <button
+              type="button"
+              onClick={() => setMoreMenuOpen(false)}
+              aria-label="Fechar menu"
+              className="min-w-[40px] min-h-[40px] rounded-xl flex items-center justify-center text-zinc-400 hover:text-white"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+          <div className="grid grid-cols-1 gap-2">
+            {(
+              [
+                { id: 'equipe', label: 'Equipe', icon: Users },
+                { id: 'auditoria', label: 'Auditoria', icon: History },
+                { id: 'config', label: 'Configurações', icon: Settings },
+              ] as { id: AppTab; label: string; icon: React.ComponentType<{ className?: string }> }[]
+            ).map((opt) => {
+              const Icon = opt.icon;
+              const active = activeTab === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => {
+                    setActiveTab(opt.id);
+                    setMoreMenuOpen(false);
+                  }}
+                  className={`w-full min-h-[48px] px-4 rounded-xl border text-sm font-medium flex items-center gap-3 transition-colors ${
+                    active
+                      ? 'bg-[#D4AF37] border-[#D4AF37] text-black font-semibold'
+                      : 'bg-[#0D0D11] border-[#26262E] text-zinc-200 hover:border-zinc-500'
+                  }`}
+                >
+                  <Icon className="w-4 h-4 shrink-0" />
+                  <span>{opt.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+    )}
   </>
   );
 }
 
 export default function App() {
+  // Public customer-only repair tracking route:
+  // Completely bypasses AuthProvider and never renders internal navigation or login UI.
+  const repairToken =
+    typeof window !== 'undefined' ? extractRepairTrackingToken(window.location.pathname) : null;
+
+  if (repairToken !== null) {
+    return (
+      <ErrorBoundary>
+        <RepairTrackingPage trackingToken={repairToken} />
+      </ErrorBoundary>
+    );
+  }
+
   return (
     <ErrorBoundary>
       <AuthProvider>

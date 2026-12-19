@@ -227,9 +227,78 @@ export type AuditAction =
   | 'RESERVE_DEVICE'
   | 'RELEASE_RESERVATION'
   | 'REGISTER_SALE'
+  | 'CREATE_REPAIR'
+  | 'UPDATE_REPAIR'
+  | 'DELETE_REPAIR'
   | 'CREATE_USER'
   | 'UPDATE_USER_STATUS'
   | 'UPDATE_SETTINGS';
+
+export type RepairStatus =
+  | 'recebido'
+  | 'em_analise'
+  | 'aguardando_peca'
+  | 'em_reparo'
+  | 'pronto'
+  | 'entregue'
+  | 'cancelado';
+
+export interface RepairTimelineEntry {
+  status: RepairStatus;
+  label: string;
+  note?: string;
+  at: string; // ISO string timestamp for safe deterministic rendering in arrays
+}
+
+export interface RepairOrder {
+  id: string;
+  orderCode: string;
+  trackingToken: string;
+  customerName: string;
+  customerPhone: string;
+  deviceModel: string;
+  deviceStorageGb?: number;
+  deviceColor?: string;
+  imei?: string;
+  problemDescription: string;
+  publicNotes?: string;
+  internalNotes?: string;
+  status: RepairStatus;
+  estimatedPrice?: number;
+  finalPrice?: number;
+  warrantyDays?: number;
+  estimatedReadyLabel?: string;
+  timeline: RepairTimelineEntry[];
+  createdBy: string;
+  createdByName: string;
+  createdAt?: Timestamp | null;
+  updatedAt?: Timestamp | null;
+  readyAt?: Timestamp | null;
+  deliveredAt?: Timestamp | null;
+}
+
+export interface RepairTrackingPublic {
+  orderCode: string;
+  customerFirstName: string;
+  deviceModel: string;
+  deviceStorageGb?: number;
+  deviceColor?: string;
+  problemSummary: string;
+  publicNotes?: string;
+  status: RepairStatus;
+  estimatedPrice?: number;
+  finalPrice?: number;
+  warrantyDays?: number;
+  estimatedReadyLabel?: string;
+  storeName: string;
+  storePhone?: string;
+  storeAddress?: string;
+  timeline: RepairTimelineEntry[];
+  createdAt?: Timestamp | null;
+  updatedAt?: Timestamp | null;
+  readyAt?: Timestamp | null;
+  deliveredAt?: Timestamp | null;
+}
 
 export type LabelStyleId = 'boutique' | 'vitrine' | 'ficha' | 'minimal';
 export type LabelPresetId = '30x20' | '50x30' | '40x30' | '60x40' | '50x15' | '40x12';
@@ -266,6 +335,13 @@ export const SCHEMA_LIMITS = {
   LOW_STOCK_MAX: 20,
   WARRANTY_DAYS_MAX: 1095,
   RATE_MAX: 45,
+  REPAIR_ORDER_CODE_MAX: 20,
+  REPAIR_TOKEN_MIN: 24,
+  REPAIR_TOKEN_MAX: 96,
+  REPAIR_PROBLEM_MAX: 400,
+  REPAIR_NOTES_MAX: 400,
+  REPAIR_READY_LABEL_MAX: 60,
+  REPAIR_TIMELINE_MAX: 10,
   STORAGE_OPTIONS: [64, 128, 256, 512, 1024] as const,
 };
 
@@ -458,7 +534,7 @@ export interface AuditLogRecord {
   createdAt?: Timestamp | null;
 }
 
-export type AppTab = 'estoque' | 'relatorios' | 'equipe' | 'auditoria' | 'config';
+export type AppTab = 'estoque' | 'reparos' | 'relatorios' | 'equipe' | 'auditoria' | 'config';
 
 export interface ToastMessage {
   id: string;

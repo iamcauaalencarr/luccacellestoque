@@ -10,6 +10,8 @@ import {
   type InstallmentRates,
   type PaymentBreakdown,
   type PaymentMethod,
+  type RepairOrder,
+  type RepairStatus,
   type SinglePaymentMethod,
 } from '../types';
 
@@ -345,6 +347,121 @@ export function isAppleModel(model?: string | null): boolean {
   return /\b(iphone|ipad|apple)\b/i.test(clean);
 }
 
+export const REPAIR_STATUS_ORDER: RepairStatus[] = [
+  'recebido',
+  'em_analise',
+  'aguardando_peca',
+  'em_reparo',
+  'pronto',
+  'entregue',
+  'cancelado',
+];
+
+export const REPAIR_STATUS_LABELS: Record<RepairStatus, string> = {
+  recebido: 'Recebido',
+  em_analise: 'Em análise',
+  aguardando_peca: 'Aguardando peça',
+  em_reparo: 'Em reparo',
+  pronto: 'Pronto p/ retirada',
+  entregue: 'Entregue',
+  cancelado: 'Cancelado',
+};
+
+export const REPAIR_STATUS_SHORT_LABELS: Record<RepairStatus, string> = {
+  recebido: 'Recebido',
+  em_analise: 'Análise',
+  aguardando_peca: 'Aguard. peça',
+  em_reparo: 'Em reparo',
+  pronto: 'Pronto',
+  entregue: 'Entregue',
+  cancelado: 'Cancelado',
+};
+
+export const REPAIR_STATUS_DESCRIPTIONS: Record<RepairStatus, string> = {
+  recebido: 'Seu aparelho foi registrado na assistência técnica.',
+  em_analise: 'Nossa equipe técnica está avaliando o defeito relatado.',
+  aguardando_peca: 'Aguardando chegada ou liberação da peça necessária.',
+  em_reparo: 'O conserto está sendo realizado na bancada.',
+  pronto: 'Tudo certo! Seu aparelho passou nos testes e está pronto para retirada.',
+  entregue: 'Aparelho retirado pelo cliente. Obrigado pela confiança!',
+  cancelado: 'Ordem de serviço cancelada.',
+};
+
+export function getFirstName(fullName: string): string {
+  const clean = fullName.trim().split(/\s+/).filter(Boolean)[0] || 'Cliente';
+  return clean.slice(0, 40);
+}
+
+export function buildRepairTrackingUrl(trackingToken: string): string {
+  const origin =
+    typeof window !== 'undefined' && window.location?.origin
+      ? window.location.origin
+      : 'http://localhost:3000';
+  return `${origin}/reparo/${encodeURIComponent(trackingToken)}`;
+}
+
+export function buildRepairWhatsAppMessage(
+  repair: Pick<
+    RepairOrder,
+    | 'orderCode'
+    | 'trackingToken'
+    | 'customerName'
+    | 'deviceModel'
+    | 'status'
+    | 'estimatedPrice'
+    | 'finalPrice'
+    | 'warrantyDays'
+  >,
+  storeName: string,
+  storeAddress?: string
+): string {
+  const firstName = getFirstName(repair.customerName);
+  const url = buildRepairTrackingUrl(repair.trackingToken);
+  const price = repair.finalPrice ?? repair.estimatedPrice;
+
+  if (repair.status === 'pronto') {
+    const lines = [
+      `Olá, ${firstName}! Ótima notícia!`,
+      `Seu *${repair.deviceModel}* (${repair.orderCode}) está *PRONTO para retirada* na *${storeName}*.`,
+      ...(price && price > 0 ? [`Valor do serviço: *${formatBRL(price)}*`] : []),
+      ...(repair.warrantyDays && repair.warrantyDays > 0
+        ? [`Garantia do serviço: *${repair.warrantyDays} dias*`]
+        : []),
+      ...(storeAddress?.trim() ? [`Endereço: ${storeAddress.trim()}`] : []),
+      '',
+      'Acompanhe todos os detalhes da sua ordem de serviço:',
+      url,
+    ];
+    return lines.join('\n');
+  }
+
+  if (repair.status === 'entregue') {
+    return [
+      `Olá, ${firstName}! Obrigado por confiar na *${storeName}*.`,
+      `O serviço do seu *${repair.deviceModel}* (${repair.orderCode}) foi concluído e entregue.`,
+      ...(repair.warrantyDays && repair.warrantyDays > 0
+        ? [`Sua garantia é de *${repair.warrantyDays} dias*.`]
+        : []),
+      '',
+      'Resumo do atendimento:',
+      url,
+    ].join('\n');
+  }
+
+  const lines = [
+    `Olá, ${firstName}!`,
+    `Segue o link para acompanhar o reparo do seu *${repair.deviceModel}* (${repair.orderCode}) na *${storeName}*:`,
+    '',
+    url,
+    '',
+    `Status atual: *${REPAIR_STATUS_LABELS[repair.status]}*`,
+    ...(price && price > 0 ? [`Valor previsto: *${formatBRL(price)}*`] : []),
+    '',
+    'Você será avisado assim que estiver pronto para retirada.',
+  ];
+  return lines.join('\n');
+}
+
 export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   CREATE_DEVICE: 'Aparelho cadastrado',
   UPDATE_DEVICE: 'Aparelho atualizado',
@@ -352,6 +469,9 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   RESERVE_DEVICE: 'Aparelho reservado',
   RELEASE_RESERVATION: 'Reserva cancelada',
   REGISTER_SALE: 'Baixa registrada',
+  CREATE_REPAIR: 'OS de reparo criada',
+  UPDATE_REPAIR: 'OS de reparo atualizada',
+  DELETE_REPAIR: 'OS de reparo removida',
   CREATE_USER: 'Usuário criado',
   UPDATE_USER_STATUS: 'Acesso alterado',
   UPDATE_SETTINGS: 'Configurações atualizadas',
