@@ -1,5 +1,17 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { Check, Copy, Download, Printer, Share2, X } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Bluetooth,
+  Check,
+  Copy,
+  Download,
+  Loader2,
+  Minus,
+  Plus,
+  Printer,
+  Share2,
+  Square,
+  X,
+} from 'lucide-react';
 import type { DeviceItem, LabelPresetId, LabelStyleId, StoreSettings } from '../types';
 import {
   formatBRL,
@@ -13,15 +25,20 @@ import {
   LABEL_STYLES,
   type LabelPreset,
   NIIMBOT_PRESETS,
+  renderLabelForThermalPrint,
   renderLabelToCanvas,
 } from '../utils/niimbotLabelCanvas';
+import {
+  niimbotPrinter,
+  type NiimbotQueueProgress,
+} from '../utils/niimbotDirectPrinter';
+import { NiimbotPrinterControls, useNiimbotPrinter } from './NiimbotPrinterControls';
 import { buildBarcodeData, ThermalLabelMarkup } from './ThermalLabelCard';
 
 interface NiimbotLabelSheetProps {
   device: DeviceItem | null;
   settings: StoreSettings;
   onClose: () => void;
-  onOpenL42Batch?: (device: DeviceItem, color: string) => void;
   onNotify: (type: 'success' | 'error' | 'info', text: string) => void;
 }
 
@@ -29,15 +46,27 @@ export function NiimbotLabelSheet({
   device,
   settings,
   onClose,
-  onOpenL42Batch,
   onNotify,
 }: NiimbotLabelSheetProps) {
+  const {
+    snapshot,
+    prefs,
+    updatePrefs,
+    bluetoothSupported,
+    serialSupported,
+    bluetoothBlocked,
+    serialBlocked,
+  } = useNiimbotPrinter();
   const [presetId, setPresetId] = useState<LabelPresetId>(settings.defaultLabelPresetId);
   const [styleId, setStyleId] = useState<LabelStyleId>(settings.defaultLabelStyleId);
   const [showStore, setShowStore] = useState(settings.labelShowStore);
   const [showPrice, setShowPrice] = useState(settings.labelShowPrice);
   const [showBarcode, setShowBarcode] = useState(settings.labelShowBarcode);
   const [selectedColor, setSelectedColor] = useState('');
+  const [copies, setCopies] = useState(1);
+  const [isPrintingDirect, setIsPrintingDirect] = useState(false);
+  const [printProgress, setPrintProgress] = useState<NiimbotQueueProgress | null>(null);
+  const cancelRef = useRef(false);
   const [copied, setCopied] = useState(false);
 
   const availableColors = useMemo(
@@ -52,6 +81,9 @@ export function NiimbotLabelSheet({
     setShowStore(settings.labelShowStore);
     setShowPrice(settings.labelShowPrice);
     setSelectedColor(availableColors[0]?.color || formatTitleName(device.color));
+    setCopies(1);
+    setPrintProgress(null);
+    cancelRef.current = false;
     setShowBarcode(
       settings.defaultLabelPresetId === '50x15' || settings.defaultLabelPresetId === '40x12'
         ? false
@@ -62,11 +94,11 @@ export function NiimbotLabelSheet({
   useEffect(() => {
     if (!device) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape' && !isPrintingDirect) onClose();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [device, onClose]);
+  }, [device, isPrintingDirect, onClose]);
 
   const preset = useMemo(
     () => NIIMBOT_PRESETS.find((p) => p.id === presetId) || NIIMBOT_PRESETS[0],
@@ -155,6 +187,90 @@ export function NiimbotLabelSheet({
 
   const handleDirectPrint = () => {
     window.print();
+  };
+
+  const isPrinterConnected = snapshot.status === 'connected' || snapshot.status === 'printing';
+  const hasDirectSupport =
+    (bluetoothSupported && !bluetoothBlocked) || (serialSupported && !serialBlocked);
+
+  const setSafeCopies = (next: number) => {
+    setCopies(Math.max(1, Math.min(999, Math.floor(next) || 1)));
+  };
+
+  const handleNiimbotDirectPrint = async () => {
+    if (!isPrinterConnected) {
+      try {
+        const useBt = bluetoothSupported && !bluetoothBlocked;
+        await niimbotPrinter.connect(useBt ? 'bluetooth' : 'serial');
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Falha ao conectar impressora.';
+        if (!msg.toLowerCase().includes('cancelada')) onNotify('error', msg);
+        return;
+      }
+    }
+
+    cancelRef.current = false;
+    setIsPrintingDirect(true);
+    setPrintProgress({
+      currentJobIndex: 0,
+      totalJobs: 1,
+      currentJobLabel: `${formatDeviceModelName(effectiveDevice.model)} ${formatStorage(
+        effectiveDevice.storageGb
+      )}`,
+      printedCopies: 0,
+      totalCopies: copies,
+      packetPercent: 0,
+    });
+
+    try {
+      const result = await niimbotPrinter.printQueue(
+        [
+          {
+            id: effectiveDevice.id,
+            label: `${formatDeviceModelName(effectiveDevice.model)} ${formatStorage(
+              effectiveDevice.storageGb
+            )}`,
+            copies,
+            renderCanvas: (dpi, flip180) =>
+              renderLabelForThermalPrint(effectiveDevice, preset, {
+                styleId,
+                showStore,
+                showPrice,
+                showBarcode,
+                storeName: settings.storeName,
+                labelPrefix: settings.labelPrefix,
+                dpi,
+                flip180,
+              }),
+          },
+        ],
+        prefs,
+        {
+          onProgress: (p) => setPrintProgress(p),
+          shouldCancel: () => cancelRef.current,
+        }
+      );
+
+      if (result.cancelled) {
+        onNotify('info', 'Impressão cancelada.');
+      } else if (result.failedJobIds.length > 0) {
+        onNotify('error', result.errorMessage || 'Falha ao imprimir na NIIMBOT.');
+      } else {
+        onNotify(
+          'success',
+          `${result.printedCopies} ${
+            result.printedCopies === 1 ? 'etiqueta impressa' : 'etiquetas impressas'
+          } na NIIMBOT!`
+        );
+      }
+    } catch (err) {
+      onNotify(
+        'error',
+        err instanceof Error ? err.message : 'Erro ao imprimir diretamente na NIIMBOT.'
+      );
+    } finally {
+      setIsPrintingDirect(false);
+    }
   };
 
   const handleCopyText = async () => {
@@ -287,6 +403,69 @@ export function NiimbotLabelSheet({
               </div>
             </div>
 
+            {/* Direct NIIMBOT B21/B21S Connection & Copies */}
+            <NiimbotPrinterControls
+              snapshot={snapshot}
+              prefs={prefs}
+              bluetoothSupported={bluetoothSupported}
+              serialSupported={serialSupported}
+              disabled={isPrintingDirect}
+              onUpdatePrefs={updatePrefs}
+              onNotify={onNotify}
+            />
+
+            <div className="flex flex-wrap items-center justify-between gap-2 bg-[#09090B] border border-[#26262E] rounded-2xl px-3.5 py-2.5">
+              <div className="min-w-0">
+                <span className="block text-xs font-semibold text-white">Cópias</span>
+                <span className="block text-[11px] text-zinc-400">Sem limite de 1 por vez</span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                {[1, 2, 5, 10].map((quick) => (
+                  <button
+                    key={quick}
+                    type="button"
+                    disabled={isPrintingDirect}
+                    onClick={() => setSafeCopies(quick)}
+                    className={`hidden sm:inline-flex items-center justify-center w-8 h-8 rounded-lg text-[11px] font-mono-tabular font-bold border transition-colors ${
+                      copies === quick
+                        ? 'bg-[#D4AF37] text-black border-[#D4AF37]'
+                        : 'bg-[#121216] text-zinc-300 border-[#26262E] hover:border-zinc-500'
+                    }`}
+                  >
+                    {quick}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  disabled={isPrintingDirect || copies <= 1}
+                  onClick={() => setSafeCopies(copies - 1)}
+                  aria-label="Diminuir cópias"
+                  className="w-9 h-9 rounded-xl bg-[#1A1A20] hover:bg-[#24242C] disabled:opacity-40 text-white flex items-center justify-center"
+                >
+                  <Minus className="w-4 h-4" />
+                </button>
+                <input
+                  type="number"
+                  min={1}
+                  max={999}
+                  disabled={isPrintingDirect}
+                  value={copies}
+                  onChange={(e) => setSafeCopies(Number(e.target.value))}
+                  aria-label="Quantidade de cópias"
+                  className="w-14 h-9 rounded-xl bg-[#121216] border border-[#26262E] text-center text-sm font-mono-tabular font-bold text-white focus:outline-none focus:border-[#D4AF37]"
+                />
+                <button
+                  type="button"
+                  disabled={isPrintingDirect}
+                  onClick={() => setSafeCopies(copies + 1)}
+                  aria-label="Aumentar cópias"
+                  className="w-9 h-9 rounded-xl bg-[#1A1A20] hover:bg-[#24242C] disabled:opacity-40 text-white flex items-center justify-center"
+                >
+                  <Plus className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
             {availableColors.length > 1 && (
               <div className="space-y-1.5">
                 <span className="block text-xs font-medium text-zinc-400">
@@ -410,26 +589,71 @@ export function NiimbotLabelSheet({
 
           {/* Sticky Action Footer */}
           <div className="px-4 sm:px-5 py-3.5 pb-safe border-t border-[#26262E] bg-[#121216] space-y-2 shrink-0">
-            {onOpenL42Batch && (
-              <button
-                type="button"
-                onClick={() => {
-                  const chosenColor = effectiveDevice.color;
-                  onClose();
-                  onOpenL42Batch(effectiveDevice, chosenColor);
-                }}
-                className="w-full min-h-[44px] px-3 rounded-xl bg-[#1A1A20] hover:bg-[#24242C] border border-[#D4AF37]/40 text-[#D4AF37] font-semibold text-xs flex items-center justify-center gap-2 transition-colors"
-              >
-                <Printer className="w-4 h-4 shrink-0" />
-                <span>Abrir na Central Elgin L42 Pro Full (3 colunas · lote)</span>
-              </button>
+            {isPrintingDirect && printProgress && (
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="text-zinc-200 truncate">
+                    Enviando {copies} {copies === 1 ? 'etiqueta' : 'etiquetas'} para NIIMBOT...
+                  </span>
+                  <span className="font-mono-tabular text-[#D4AF37]">
+                    {Math.round(printProgress.packetPercent)}%
+                  </span>
+                </div>
+                <div className="w-full h-2 rounded-full bg-[#09090B] overflow-hidden border border-[#26262E]">
+                  <div
+                    className="h-full bg-[#D4AF37] transition-all duration-150"
+                    style={{ width: `${Math.max(6, printProgress.packetPercent)}%` }}
+                  />
+                </div>
+              </div>
             )}
+
+            {hasDirectSupport && (
+              isPrintingDirect ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    cancelRef.current = true;
+                    onNotify('info', 'Cancelando impressão...');
+                  }}
+                  className="w-full min-h-[48px] px-3 rounded-xl bg-red-600 hover:bg-red-500 text-white font-semibold text-sm flex items-center justify-center gap-2 transition-colors"
+                >
+                  <Square className="w-4 h-4 fill-current shrink-0" />
+                  <span>Cancelar</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={snapshot.status === 'connecting'}
+                  onClick={handleNiimbotDirectPrint}
+                  className="w-full min-h-[48px] px-3 rounded-xl bg-[#D4AF37] hover:bg-[#E5C158] disabled:opacity-50 text-black font-semibold text-sm flex items-center justify-center gap-2 transition-colors"
+                >
+                  {snapshot.status === 'connecting' ? (
+                    <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                  ) : isPrinterConnected ? (
+                    <Printer className="w-4 h-4 shrink-0" />
+                  ) : (
+                    <Bluetooth className="w-4 h-4 shrink-0" />
+                  )}
+                  <span className="truncate">
+                    {isPrinterConnected
+                      ? `Imprimir ${copies} ${copies === 1 ? 'etiqueta' : 'etiquetas'} na NIIMBOT`
+                      : `Conectar e imprimir (${copies}x)`}
+                  </span>
+                </button>
+              )
+            )}
+
             <div className="grid grid-cols-2 gap-2">
               {canShareFiles ? (
                 <button
                   type="button"
                   onClick={handleShareToNiimbot}
-                  className="min-h-[48px] px-3 rounded-xl bg-[#D4AF37] hover:bg-[#E5C158] text-black font-semibold text-xs sm:text-sm flex items-center justify-center gap-1.5 transition-colors"
+                  className={`min-h-[44px] px-3 rounded-xl font-semibold text-xs sm:text-sm flex items-center justify-center gap-1.5 transition-colors ${
+                    hasDirectSupport
+                      ? 'bg-[#1A1A20] hover:bg-[#24242C] text-zinc-200'
+                      : 'bg-[#D4AF37] hover:bg-[#E5C158] text-black'
+                  }`}
                 >
                   <Share2 className="w-4 h-4 shrink-0" />
                   <span className="truncate">App NIIMBOT</span>
@@ -438,7 +662,11 @@ export function NiimbotLabelSheet({
                 <button
                   type="button"
                   onClick={handleDownloadPng}
-                  className="min-h-[48px] px-3 rounded-xl bg-[#D4AF37] hover:bg-[#E5C158] text-black font-semibold text-xs sm:text-sm flex items-center justify-center gap-1.5 transition-colors"
+                  className={`min-h-[44px] px-3 rounded-xl font-semibold text-xs sm:text-sm flex items-center justify-center gap-1.5 transition-colors ${
+                    hasDirectSupport
+                      ? 'bg-[#1A1A20] hover:bg-[#24242C] text-zinc-200'
+                      : 'bg-[#D4AF37] hover:bg-[#E5C158] text-black'
+                  }`}
                 >
                   <Download className="w-4 h-4 shrink-0" />
                   <span className="truncate">Baixar PNG</span>
@@ -448,10 +676,10 @@ export function NiimbotLabelSheet({
               <button
                 type="button"
                 onClick={handleDirectPrint}
-                className="min-h-[48px] px-3 rounded-xl bg-white hover:bg-zinc-200 text-black font-semibold text-xs sm:text-sm flex items-center justify-center gap-1.5 transition-colors"
+                className="min-h-[44px] px-3 rounded-xl bg-white hover:bg-zinc-200 text-black font-semibold text-xs sm:text-sm flex items-center justify-center gap-1.5 transition-colors"
               >
                 <Printer className="w-4 h-4 shrink-0" />
-                <span className="truncate">Imprimir</span>
+                <span className="truncate">Sistema</span>
               </button>
             </div>
 
@@ -460,7 +688,7 @@ export function NiimbotLabelSheet({
                 <button
                   type="button"
                   onClick={handleDownloadPng}
-                  className="min-h-[44px] px-3 rounded-xl bg-[#1A1A20] hover:bg-[#24242C] text-zinc-200 text-xs font-medium flex items-center justify-center gap-1.5 transition-colors"
+                  className="min-h-[40px] px-3 rounded-xl bg-[#1A1A20] hover:bg-[#24242C] text-zinc-200 text-xs font-medium flex items-center justify-center gap-1.5 transition-colors"
                 >
                   <Download className="w-3.5 h-3.5 shrink-0" />
                   Baixar PNG
@@ -469,7 +697,7 @@ export function NiimbotLabelSheet({
               <button
                 type="button"
                 onClick={handleCopyText}
-                className={`min-h-[44px] px-3 rounded-xl bg-[#1A1A20] hover:bg-[#24242C] text-zinc-200 text-xs font-medium flex items-center justify-center gap-1.5 transition-colors ${
+                className={`min-h-[40px] px-3 rounded-xl bg-[#1A1A20] hover:bg-[#24242C] text-zinc-200 text-xs font-medium flex items-center justify-center gap-1.5 transition-colors ${
                   canShareFiles ? '' : 'col-span-2'
                 }`}
               >

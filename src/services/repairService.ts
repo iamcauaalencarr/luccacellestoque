@@ -2,7 +2,10 @@ import {
   collection,
   deleteField,
   doc,
+  getDoc,
   serverTimestamp,
+  setDoc,
+  updateDoc,
   writeBatch,
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../firebase';
@@ -85,27 +88,112 @@ function buildAuditPayload(
   targetId: string,
   summary: string
 ) {
+  const cleanName = clampString(actor.displayName || '', SCHEMA_LIMITS.DISPLAY_NAME_MAX);
+  const actorName = cleanName.length >= SCHEMA_LIMITS.DISPLAY_NAME_MIN ? cleanName : 'Equipe';
+  const cleanSummary = clampString(summary || '', SCHEMA_LIMITS.SUMMARY_MAX);
+  const safeSummary = cleanSummary.length >= 3 ? cleanSummary : 'Atualização de ordem de serviço';
   return {
     actorId: actor.uid,
-    actorName: clampString(actor.displayName, SCHEMA_LIMITS.DISPLAY_NAME_MAX),
+    actorName,
     actorRole: actor.role,
     action,
     targetId: targetId.slice(0, SCHEMA_LIMITS.UID_MAX),
-    summary: clampString(summary, SCHEMA_LIMITS.SUMMARY_MAX),
+    summary: safeSummary,
     createdAt: serverTimestamp(),
   };
 }
 
+function sanitizeStoreName(raw?: string): string {
+  const clean = clampString(raw || '', SCHEMA_LIMITS.STORE_NAME_MAX);
+  return clean.length >= SCHEMA_LIMITS.STORE_NAME_MIN ? clean : 'Lucca Cell';
+}
+
+const VALID_REPAIR_STATUSES = new Set<RepairStatus>([
+  'recebido',
+  'em_analise',
+  'aguardando_peca',
+  'em_reparo',
+  'pronto',
+  'entregue',
+  'cancelado',
+]);
+
+function isValidTrackingTokenSyntax(token?: string): boolean {
+  return Boolean(token && /^[a-zA-Z0-9_-]{24,96}$/.test(token));
+}
+
+function sanitizeTimelineEntry(entry: RepairTimelineEntry): RepairTimelineEntry | null {
+  if (!entry || typeof entry !== 'object') return null;
+  if (!VALID_REPAIR_STATUSES.has(entry.status)) return null;
+  const fallbackLabel = REPAIR_STATUS_LABELS[entry.status];
+  const rawLabel = typeof entry.label === 'string' ? clampString(entry.label, 80) : '';
+  const label = rawLabel.length >= 2 ? rawLabel : fallbackLabel;
+  const rawAt = typeof entry.at === 'string' ? entry.at.trim() : '';
+  const at =
+    rawAt.length >= 10 && rawAt.length <= 40 ? rawAt : new Date().toISOString();
+  const rawNote = typeof entry.note === 'string' ? clampString(entry.note, 240) : '';
+  return {
+    status: entry.status,
+    label,
+    ...(rawNote ? { note: rawNote } : {}),
+    at,
+  };
+}
+
 function appendTimelineEntry(
-  existing: RepairTimelineEntry[],
+  existing: RepairTimelineEntry[] | undefined,
   entry: RepairTimelineEntry
 ): RepairTimelineEntry[] {
-  const next = [...existing, entry];
+  const safeExisting = Array.isArray(existing)
+    ? existing
+        .map(sanitizeTimelineEntry)
+        .filter((item): item is RepairTimelineEntry => item !== null)
+    : [];
+  const safeEntry = sanitizeTimelineEntry(entry) || entry;
+  const next = [...safeExisting, safeEntry];
   if (next.length <= SCHEMA_LIMITS.REPAIR_TIMELINE_MAX) {
     return next;
   }
   // Keep initial entry + the most recent entries so the timeline never exceeds the schema bound
   return [next[0], ...next.slice(-(SCHEMA_LIMITS.REPAIR_TIMELINE_MAX - 1))];
+}
+
+export function formatRepairActionError(error: unknown, fallback: string): string {
+  const raw = error instanceof Error ? error.message : String(error || '');
+  let detail = raw;
+  let path = '';
+  try {
+    const parsed = JSON.parse(raw) as { error?: string; path?: string | null };
+    if (parsed && typeof parsed.error === 'string') {
+      detail = parsed.error;
+    }
+    if (parsed && typeof parsed.path === 'string' && parsed.path) {
+      path = parsed.path;
+    }
+  } catch {
+    // Raw message is not JSON
+  }
+  const where = path ? ` [${path.split('/')[0]}]` : '';
+  const lower = detail.toLowerCase();
+  if (
+    lower.includes('permission-denied') ||
+    lower.includes('missing or insufficient permissions')
+  ) {
+    return `Sem permissão no Firestore${where} para atualizar esta OS.`;
+  }
+  if (lower.includes('not-found') || lower.includes('no document to update')) {
+    return `Documento da OS${where} não encontrado no banco.`;
+  }
+  if (lower.includes('quota') || lower.includes('resource-exhausted')) {
+    return 'Limite diário do Firestore atingido. Tente novamente amanhã.';
+  }
+  if (lower.includes('unavailable') || lower.includes('offline')) {
+    return 'Sem conexão com o servidor. Tente novamente.';
+  }
+  if (lower.includes('invalid-argument')) {
+    return `Dados inválidos${where} ao salvar o status da OS.`;
+  }
+  return fallback;
 }
 
 function cleanOptionalPrice(value?: number): number | undefined {
@@ -153,10 +241,7 @@ export async function createRepairOrder(
     : '';
   const status: RepairStatus = input.status || 'recebido';
 
-  const storeName = clampString(
-    settings.storeName || 'Lucca Cell',
-    SCHEMA_LIMITS.STORE_NAME_MAX
-  );
+  const storeName = sanitizeStoreName(settings.storeName);
   const storePhone = settings.storePhone
     ? clampString(settings.storePhone, SCHEMA_LIMITS.STORE_PHONE_MAX)
     : '';
@@ -279,10 +364,7 @@ export async function updateRepairOrder(
     : '';
   const status: RepairStatus = input.status || existing.status;
 
-  const storeName = clampString(
-    settings.storeName || 'Lucca Cell',
-    SCHEMA_LIMITS.STORE_NAME_MAX
-  );
+  const storeName = sanitizeStoreName(settings.storeName);
   const storePhone = settings.storePhone
     ? clampString(settings.storePhone, SCHEMA_LIMITS.STORE_PHONE_MAX)
     : '';
@@ -436,7 +518,7 @@ export async function updateRepairStatus(
   customerNote: string,
   settings: StoreSettings,
   actor: ActorContext
-): Promise<void> {
+): Promise<{ warning?: string }> {
   const cleanNote = customerNote.trim()
     ? clampString(customerNote, SCHEMA_LIMITS.REPAIR_NOTES_MAX)
     : '';
@@ -450,10 +532,7 @@ export async function updateRepairStatus(
   };
 
   const timeline = appendTimelineEntry(existing.timeline, entry);
-  const storeName = clampString(
-    settings.storeName || 'Lucca Cell',
-    SCHEMA_LIMITS.STORE_NAME_MAX
-  );
+  const storeName = sanitizeStoreName(settings.storeName);
   const storePhone = settings.storePhone
     ? clampString(settings.storePhone, SCHEMA_LIMITS.STORE_PHONE_MAX)
     : '';
@@ -462,9 +541,11 @@ export async function updateRepairStatus(
     : '';
 
   const repairRef = doc(db, 'repairs', existing.id);
-  const trackingRef = doc(db, 'repairTracking', existing.trackingToken);
+  const hasValidToken = isValidTrackingTokenSyntax(existing.trackingToken);
+  const trackingRef = hasValidToken
+    ? doc(db, 'repairTracking', existing.trackingToken)
+    : null;
   const auditRef = doc(collection(db, 'auditLogs'));
-  const batch = writeBatch(db);
 
   const repairUpdate: Record<string, unknown> = {
     status: nextStatus,
@@ -475,35 +556,123 @@ export async function updateRepairStatus(
     ...(nextStatus === 'entregue' ? { deliveredAt: serverTimestamp() } : {}),
   };
 
-  const trackingUpdate: Record<string, unknown> = {
-    status: nextStatus,
-    storeName,
-    timeline,
-    updatedAt: serverTimestamp(),
-    ...(cleanNote ? { publicNotes: cleanNote } : {}),
-    ...(storePhone ? { storePhone } : {}),
-    ...(storeAddress ? { storeAddress } : {}),
-    ...(nextStatus === 'pronto' ? { readyAt: serverTimestamp() } : {}),
-    ...(nextStatus === 'entregue' ? { deliveredAt: serverTimestamp() } : {}),
-  };
-
-  batch.update(repairRef, repairUpdate);
-  batch.update(trackingRef, trackingUpdate);
-  batch.set(
-    auditRef,
-    buildAuditPayload(
-      actor,
-      'UPDATE_REPAIR',
-      existing.id,
-      `Alterou ${existing.orderCode} (${existing.deviceModel}) para ${REPAIR_STATUS_LABELS[nextStatus]}`
-    )
-  );
-
+  // Step 1: Update primary repair order document
   try {
-    await batch.commit();
+    await updateDoc(repairRef, repairUpdate);
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `repairs/${existing.id}`);
   }
+
+  const warnings: string[] = [];
+
+  // Step 2: Sync public customer tracking projection
+  if (trackingRef) {
+    try {
+      let trackingExists = true;
+      try {
+        const trackingSnap = await getDoc(trackingRef);
+        trackingExists = trackingSnap.exists();
+      } catch {
+        trackingExists = true;
+      }
+
+      if (trackingExists) {
+        const trackingUpdate: Record<string, unknown> = {
+          status: nextStatus,
+          storeName,
+          timeline,
+          updatedAt: serverTimestamp(),
+          ...(cleanNote ? { publicNotes: cleanNote } : {}),
+          ...(storePhone ? { storePhone } : {}),
+          ...(storeAddress ? { storeAddress } : {}),
+          ...(nextStatus === 'pronto' ? { readyAt: serverTimestamp() } : {}),
+          ...(nextStatus === 'entregue' ? { deliveredAt: serverTimestamp() } : {}),
+        };
+        await updateDoc(trackingRef, trackingUpdate);
+      } else {
+        const rawProblem = clampString(
+          existing.problemDescription || '',
+          SCHEMA_LIMITS.REPAIR_PROBLEM_MAX
+        );
+        const safeOrderCode = clampString(
+          existing.orderCode || 'OS',
+          SCHEMA_LIMITS.REPAIR_ORDER_CODE_MAX
+        );
+        const safeModel = clampString(
+          existing.deviceModel || '',
+          SCHEMA_LIMITS.MODEL_MAX
+        );
+        const safeStorage = cleanOptionalStorage(existing.deviceStorageGb);
+        const safeColor = existing.deviceColor
+          ? clampString(existing.deviceColor, SCHEMA_LIMITS.COLOR_MAX)
+          : '';
+        const safeEstimated = cleanOptionalPrice(existing.estimatedPrice);
+        const safeFinal = cleanOptionalPrice(existing.finalPrice);
+        const safeWarranty = cleanOptionalWarranty(existing.warrantyDays);
+        const safeReadyLabel = existing.estimatedReadyLabel
+          ? clampString(existing.estimatedReadyLabel, SCHEMA_LIMITS.REPAIR_READY_LABEL_MAX)
+          : '';
+        const safePublicNotes = cleanNote
+          ? cleanNote
+          : existing.publicNotes
+            ? clampString(existing.publicNotes, SCHEMA_LIMITS.REPAIR_NOTES_MAX)
+            : '';
+
+        await setDoc(trackingRef, {
+          orderCode: safeOrderCode.length >= 3 ? safeOrderCode : 'OS-000',
+          customerFirstName: getFirstName(existing.customerName || 'Cliente'),
+          deviceModel: safeModel.length >= 2 ? safeModel : 'Aparelho',
+          ...(safeStorage ? { deviceStorageGb: safeStorage } : {}),
+          ...(safeColor.length >= 2 ? { deviceColor: safeColor } : {}),
+          problemSummary: rawProblem.length >= 3 ? rawProblem : 'Reparo em assistência',
+          ...(safePublicNotes ? { publicNotes: safePublicNotes } : {}),
+          status: nextStatus,
+          ...(safeEstimated !== undefined ? { estimatedPrice: safeEstimated } : {}),
+          ...(safeFinal !== undefined ? { finalPrice: safeFinal } : {}),
+          ...(safeWarranty !== undefined ? { warrantyDays: safeWarranty } : {}),
+          ...(safeReadyLabel ? { estimatedReadyLabel: safeReadyLabel } : {}),
+          storeName,
+          ...(storePhone ? { storePhone } : {}),
+          ...(storeAddress ? { storeAddress } : {}),
+          timeline,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+          ...(nextStatus === 'pronto' ? { readyAt: serverTimestamp() } : {}),
+          ...(nextStatus === 'entregue' ? { deliveredAt: serverTimestamp() } : {}),
+        });
+      }
+    } catch (error) {
+      const info = {
+        error: error instanceof Error ? error.message : String(error),
+        path: `repairTracking/${existing.trackingToken}`,
+      };
+      console.warn('[Firestore Error - repairTracking sync]:', info);
+      warnings.push('link público (repairTracking)');
+    }
+  }
+
+  // Step 3: Append audit log entry
+  try {
+    await setDoc(
+      auditRef,
+      buildAuditPayload(
+        actor,
+        'UPDATE_REPAIR',
+        existing.id,
+        `Alterou ${existing.orderCode} (${existing.deviceModel}) para ${REPAIR_STATUS_LABELS[nextStatus]}`
+      )
+    );
+  } catch (error) {
+    console.warn('[Firestore Error - auditLogs create]:', error);
+    warnings.push('auditoria (auditLogs)');
+  }
+
+  if (warnings.length > 0) {
+    return {
+      warning: `Status da OS salvo, mas não foi possível atualizar: ${warnings.join(' e ')}.`,
+    };
+  }
+  return {};
 }
 
 export async function deleteRepairOrder(

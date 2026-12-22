@@ -78,8 +78,9 @@ export function LoginView() {
       if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
         // Usuário fechou o popup — sem mensagem
       } else if (code === 'auth/unauthorized-domain') {
+        const host = typeof window !== 'undefined' ? window.location.hostname : '';
         setErrorMsg(
-          'Este domínio não está autorizado no Firebase. Adicione-o em Authentication → Domínios autorizados no console do Firebase.'
+          `Este domínio${host ? ` (${host})` : ''} não está autorizado no Firebase. Adicione-o em Authentication → Domínios autorizados no console do Firebase.`
         );
       } else if (code === 'auth/popup-blocked') {
         setErrorMsg(

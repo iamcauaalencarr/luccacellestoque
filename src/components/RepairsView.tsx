@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import type { RepairOrder, RepairStatus, StoreSettings } from '../types';
 import { useAuth } from '../contexts/AuthContext';
-import { updateRepairStatus } from '../services/repairService';
+import { formatRepairActionError, updateRepairStatus } from '../services/repairService';
 import {
   buildRepairTrackingUrl,
   buildRepairWhatsAppMessage,
@@ -116,19 +116,23 @@ export function RepairsView({
     if (!profile) return;
     setAdvancingId(repair.id);
     try {
-      await updateRepairStatus(repair, nextStatus, '', settings, {
+      const result = await updateRepairStatus(repair, nextStatus, '', settings, {
         uid: profile.uid,
         displayName: profile.displayName,
         role: profile.role,
       });
-      onNotify(
-        'success',
-        nextStatus === 'pronto'
-          ? `${repair.orderCode} marcada como PRONTA para retirada!`
-          : `${repair.orderCode} atualizada para ${REPAIR_STATUS_LABELS[nextStatus]}.`
-      );
-    } catch {
-      onNotify('error', 'Não foi possível atualizar o status.');
+      if (result.warning) {
+        onNotify('info', result.warning);
+      } else {
+        onNotify(
+          'success',
+          nextStatus === 'pronto'
+            ? `${repair.orderCode} marcada como PRONTA para retirada!`
+            : `${repair.orderCode} atualizada para ${REPAIR_STATUS_LABELS[nextStatus]}.`
+        );
+      }
+    } catch (error) {
+      onNotify('error', formatRepairActionError(error, 'Não foi possível atualizar o status.'));
     } finally {
       setAdvancingId(null);
     }

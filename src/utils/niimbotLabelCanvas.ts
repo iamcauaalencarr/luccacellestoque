@@ -588,3 +588,68 @@ export function renderLabelToCanvas(
 
   return canvas;
 }
+
+export interface ThermalPrintRenderOptions extends LabelRenderOptions {
+  /** Printer native resolution (203 DPI for B21/B21S, 300 DPI for B21 Pro). */
+  dpi?: 203 | 300;
+  /** Optional 0/180° flip when loading label rolls upside down. */
+  flip180?: boolean;
+  /** Luminance cutoff (0–255) for crisp 1-bit thermal dots. Default: 170. */
+  threshold?: number;
+}
+
+/**
+ * Generates a 1-bit monochrome canvas scaled to the exact thermal printhead
+ * resolution so text and Code128 barcodes stay sharp without gray dithering.
+ */
+export function renderLabelForThermalPrint(
+  device: DeviceItem,
+  preset: LabelPreset,
+  options: ThermalPrintRenderOptions
+): HTMLCanvasElement {
+  const dpi = options.dpi === 300 ? 300 : 203;
+  const pxPerMm = dpi / 25.4;
+
+  // Align dimensions to multiples of 8 pixels for clean byte-packed thermal rows.
+  const targetW = Math.max(64, Math.round((preset.widthMm * pxPerMm) / 8) * 8);
+  const targetH = Math.max(64, Math.round((preset.heightMm * pxPerMm) / 8) * 8);
+
+  const highRes = renderLabelToCanvas(device, preset, options);
+
+  const out = document.createElement('canvas');
+  out.width = targetW;
+  out.height = targetH;
+  const ctx = out.getContext('2d', { willReadFrequently: true });
+  if (!ctx) return highRes;
+
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(0, 0, targetW, targetH);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+
+  if (options.flip180) {
+    ctx.translate(targetW, targetH);
+    ctx.rotate(Math.PI);
+  }
+  ctx.drawImage(highRes, 0, 0, targetW, targetH);
+  if (options.flip180) {
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+  }
+
+  // Convert anti-aliased grays to pure black (#000) or white (#FFF) for thermal heads.
+  const cutoff = options.threshold ?? 170;
+  const imgData = ctx.getImageData(0, 0, targetW, targetH);
+  const data = imgData.data;
+  for (let i = 0; i < data.length; i += 4) {
+    const lum = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+    const v = lum < cutoff ? 0 : 255;
+    data[i] = v;
+    data[i + 1] = v;
+    data[i + 2] = v;
+    data[i + 3] = 255;
+  }
+  ctx.putImageData(imgData, 0, 0);
+
+  return out;
+}
+

@@ -19,7 +19,11 @@ import {
   type StoreSettings,
 } from '../types';
 import { useAuth } from '../contexts/AuthContext';
-import { deleteRepairOrder, updateRepairStatus } from '../services/repairService';
+import {
+  deleteRepairOrder,
+  formatRepairActionError,
+  updateRepairStatus,
+} from '../services/repairService';
 import {
   buildRepairTrackingUrl,
   buildRepairWhatsAppMessage,
@@ -98,13 +102,15 @@ export function RepairDetailSheet({
     if (nextStatus === repair.status && !customerNote.trim()) return;
     setUpdatingStatus(nextStatus);
     try {
-      await updateRepairStatus(repair, nextStatus, customerNote, settings, {
+      const result = await updateRepairStatus(repair, nextStatus, customerNote, settings, {
         uid: profile.uid,
         displayName: profile.displayName,
         role: profile.role,
       });
       setCustomerNote('');
-      if (nextStatus === 'pronto') {
+      if (result.warning) {
+        onNotify('info', result.warning);
+      } else if (nextStatus === 'pronto') {
         onNotify(
           'success',
           `${repair.orderCode} marcada como PRONTA! Agora você pode avisar o cliente no WhatsApp.`
@@ -115,8 +121,8 @@ export function RepairDetailSheet({
           `Status de ${repair.orderCode} atualizado para ${REPAIR_STATUS_LABELS[nextStatus]}.`
         );
       }
-    } catch {
-      onNotify('error', 'Não foi possível atualizar o status.');
+    } catch (error) {
+      onNotify('error', formatRepairActionError(error, 'Não foi possível atualizar o status.'));
     } finally {
       setUpdatingStatus(null);
     }
@@ -133,8 +139,11 @@ export function RepairDetailSheet({
       });
       onNotify('success', `OS ${repair.orderCode} removida.`);
       onClose();
-    } catch {
-      onNotify('error', 'Não foi possível remover a ordem de serviço.');
+    } catch (error) {
+      onNotify(
+        'error',
+        formatRepairActionError(error, 'Não foi possível remover a ordem de serviço.')
+      );
     } finally {
       setDeleting(false);
     }

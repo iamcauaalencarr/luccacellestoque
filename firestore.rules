@@ -26,6 +26,8 @@ service cloud.firestore {
 
     function isBootstrappedAdmin() {
       return isSignedIn()
+        && 'email' in request.auth.token
+        && request.auth.token.email is string
         && request.auth.token.email.lower() == 'iamkauanalencar@gmail.com'
         && request.auth.token.email_verified == true;
     }
@@ -634,12 +636,22 @@ service cloud.firestore {
         && existsAfter(/databases/$(database)/documents/repairTracking/$(incoming().trackingToken));
       allow update: if isValidId(repairId)
         && isActiveStaff()
-        && isValidRepairOrder(incoming())
         && incoming().createdBy == existing().createdBy
         && incoming().createdAt == existing().createdAt
         && incoming().trackingToken == existing().trackingToken
         && incoming().orderCode == existing().orderCode
-        && incoming().updatedAt == request.time;
+        && incoming().updatedAt == request.time
+        && (
+          isValidRepairOrder(incoming())
+          || (
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'timeline', 'publicNotes', 'readyAt', 'deliveredAt', 'updatedAt'])
+            && isValidRepairStatus(incoming().status)
+            && isValidRepairTimeline(incoming().timeline)
+            && (!('publicNotes' in incoming()) || (incoming().publicNotes is string && incoming().publicNotes.size() <= 400))
+            && (!('readyAt' in incoming()) || incoming().readyAt is timestamp)
+            && (!('deliveredAt' in incoming()) || incoming().deliveredAt is timestamp)
+          )
+        );
       allow delete: if isValidId(repairId) && isAdmin();
     }
 
@@ -654,10 +666,23 @@ service cloud.firestore {
         && incoming().updatedAt == request.time;
       allow update: if isValidTrackingToken(trackingToken)
         && isActiveStaff()
-        && isValidRepairTracking(incoming())
         && incoming().orderCode == existing().orderCode
         && incoming().createdAt == existing().createdAt
-        && incoming().updatedAt == request.time;
+        && incoming().updatedAt == request.time
+        && (
+          isValidRepairTracking(incoming())
+          || (
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'timeline', 'publicNotes', 'storeName', 'storePhone', 'storeAddress', 'readyAt', 'deliveredAt', 'updatedAt'])
+            && isValidRepairStatus(incoming().status)
+            && isValidRepairTimeline(incoming().timeline)
+            && (!('publicNotes' in incoming()) || (incoming().publicNotes is string && incoming().publicNotes.size() <= 400))
+            && (!('storeName' in incoming()) || (incoming().storeName is string && incoming().storeName.size() >= 2 && incoming().storeName.size() <= 40))
+            && (!('storePhone' in incoming()) || (incoming().storePhone is string && incoming().storePhone.size() <= 30))
+            && (!('storeAddress' in incoming()) || (incoming().storeAddress is string && incoming().storeAddress.size() <= 120))
+            && (!('readyAt' in incoming()) || incoming().readyAt is timestamp)
+            && (!('deliveredAt' in incoming()) || incoming().deliveredAt is timestamp)
+          )
+        );
       allow delete: if isValidTrackingToken(trackingToken) && isAdmin();
     }
   }

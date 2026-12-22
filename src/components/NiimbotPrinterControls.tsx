@@ -1,0 +1,420 @@
+import React, { useEffect, useState } from 'react';
+import {
+  AlertCircle,
+  Battery,
+  Bluetooth,
+  BluetoothConnected,
+  Check,
+  ChevronDown,
+  ChevronUp,
+  Copy,
+  ExternalLink,
+  Loader2,
+  SlidersHorizontal,
+  Unplug,
+  Usb,
+} from 'lucide-react';
+import {
+  isBluetoothBlockedByPolicy,
+  isPermissionsPolicyError,
+  isSerialBlockedByPolicy,
+  isWebBluetoothSupported,
+  isWebSerialSupported,
+  loadNiimbotPrintPrefs,
+  NIIMBOT_LABEL_TYPE_OPTIONS,
+  NIIMBOT_TASK_OPTIONS,
+  niimbotPrinter,
+  saveNiimbotPrintPrefs,
+  type NiimbotConnectionType,
+  type NiimbotDirectionOverride,
+  type NiimbotDpiOverride,
+  type NiimbotPrinterSnapshot,
+  type NiimbotPrintPreferences,
+  type NiimbotTaskOverride,
+} from '../utils/niimbotDirectPrinter';
+
+export function useNiimbotPrinter() {
+  const [snapshot, setSnapshot] = useState<NiimbotPrinterSnapshot>(() =>
+    niimbotPrinter.getSnapshot()
+  );
+  const [prefs, setPrefsState] = useState<NiimbotPrintPreferences>(() =>
+    loadNiimbotPrintPrefs()
+  );
+
+  useEffect(() => {
+    return niimbotPrinter.subscribe(setSnapshot);
+  }, []);
+
+  const updatePrefs = (patch: Partial<NiimbotPrintPreferences>) => {
+    setPrefsState((prev) => {
+      const next = { ...prev, ...patch };
+      saveNiimbotPrintPrefs(next);
+      return next;
+    });
+  };
+
+  return {
+    snapshot,
+    prefs,
+    updatePrefs,
+    bluetoothSupported: isWebBluetoothSupported(),
+    serialSupported: isWebSerialSupported(),
+    bluetoothBlocked: isBluetoothBlockedByPolicy(),
+    serialBlocked: isSerialBlockedByPolicy(),
+  };
+}
+
+interface NiimbotPrinterControlsProps {
+  snapshot: NiimbotPrinterSnapshot;
+  prefs: NiimbotPrintPreferences;
+  bluetoothSupported: boolean;
+  serialSupported: boolean;
+  disabled?: boolean;
+  onUpdatePrefs: (patch: Partial<NiimbotPrintPreferences>) => void;
+  onNotify: (type: 'success' | 'error' | 'info', text: string) => void;
+}
+
+export function NiimbotPrinterControls({
+  snapshot,
+  prefs,
+  bluetoothSupported,
+  serialSupported,
+  disabled = false,
+  onUpdatePrefs,
+  onNotify,
+}: NiimbotPrinterControlsProps) {
+  const [showAdvanced, setShowAdvanced] = useState(false);
+  const [policyBlockedAtRuntime, setPolicyBlockedAtRuntime] = useState(false);
+  const [copiedUrl, setCopiedUrl] = useState(false);
+
+  const isConnected = snapshot.status === 'connected' || snapshot.status === 'printing';
+  const isConnecting = snapshot.status === 'connecting';
+  const isPrinting = snapshot.status === 'printing';
+  const hasAnyDirectSupport = bluetoothSupported || serialSupported;
+  const bluetoothBlocked = isBluetoothBlockedByPolicy();
+  const serialBlocked = isSerialBlockedByPolicy();
+  const isBlockedByIframePolicy =
+    policyBlockedAtRuntime ||
+    (bluetoothSupported && bluetoothBlocked && (!serialSupported || serialBlocked));
+  const currentUrl = typeof window !== 'undefined' ? window.location.href : '';
+
+  const handleCopyUrl = async () => {
+    try {
+      await navigator.clipboard.writeText(currentUrl);
+      setCopiedUrl(true);
+      onNotify('success', 'Link copiado! Abra no Chrome ou Edge fora da prévia.');
+      setTimeout(() => setCopiedUrl(false), 2000);
+    } catch {
+      onNotify('error', 'Não foi possível copiar o link.');
+    }
+  };
+
+  const handleConnect = async (type: NiimbotConnectionType) => {
+    try {
+      const info = await niimbotPrinter.connect(type);
+      setPolicyBlockedAtRuntime(false);
+      onNotify(
+        'success',
+        `Conectado a ${info.modelName || info.deviceName || 'NIIMBOT'} via ${
+          type === 'bluetooth' ? 'Bluetooth' : 'USB'
+        }.`
+      );
+    } catch (err) {
+      if (isPermissionsPolicyError(err)) {
+        setPolicyBlockedAtRuntime(true);
+      }
+      const message = err instanceof Error ? err.message : 'Falha ao conectar impressora.';
+      if (!message.toLowerCase().includes('cancelada')) {
+        onNotify('error', message);
+      }
+    }
+  };
+
+  const handleDisconnect = async () => {
+    await niimbotPrinter.disconnect();
+    onNotify('info', 'Impressora desconectada.');
+  };
+
+  return (
+    <div className="bg-[#09090B] border border-[#26262E] rounded-2xl p-3 sm:p-3.5 space-y-3">
+      {/* Connection Header */}
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0">
+          <div
+            className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${
+              isConnected
+                ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
+                : 'bg-[#1A1A20] text-[#D4AF37] border border-[#26262E]'
+            }`}
+          >
+            {isConnecting ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : isConnected ? (
+              snapshot.connectionType === 'serial' ? (
+                <Usb className="w-4 h-4" />
+              ) : (
+                <BluetoothConnected className="w-4 h-4" />
+              )
+            ) : (
+              <Bluetooth className="w-4 h-4" />
+            )}
+          </div>
+          <div className="min-w-0">
+            <p className="text-xs font-bold text-white truncate">
+              {isConnected
+                ? snapshot.modelName || snapshot.deviceName || 'NIIMBOT conectada'
+                : isConnecting
+                  ? 'Conectando impressora...'
+                  : 'Impressão direta B21 / B21S'}
+            </p>
+            <p className="text-[11px] text-zinc-400 truncate">
+              {isConnected
+                ? `${snapshot.connectionType === 'serial' ? 'USB' : 'Bluetooth'} · ${snapshot.dpi} DPI${
+                    snapshot.taskType ? ` · ${snapshot.taskType}` : ''
+                  }`
+                : hasAnyDirectSupport
+                  ? 'Pareie para imprimir sem limite de cópias'
+                  : 'Navegador sem Bluetooth direto'}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-1.5 shrink-0">
+          {isConnected && typeof snapshot.batteryPercent === 'number' && (
+            <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#1A1A20] border border-[#26262E] text-[11px] font-mono-tabular text-zinc-200">
+              <Battery className="w-3.5 h-3.5 text-emerald-400" />
+              {snapshot.batteryPercent}%
+            </span>
+          )}
+          {isConnected && (
+            <button
+              type="button"
+              disabled={isPrinting || disabled}
+              onClick={handleDisconnect}
+              aria-label="Desconectar impressora"
+              title="Desconectar"
+              className="min-w-[36px] min-h-[36px] rounded-xl bg-[#1A1A20] hover:bg-[#24242C] text-zinc-300 hover:text-white flex items-center justify-center transition-colors disabled:opacity-40"
+            >
+              <Unplug className="w-4 h-4" />
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Unsupported Browser Notice */}
+      {!hasAnyDirectSupport && (
+        <div className="flex items-start gap-2 p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-[11px] text-amber-200 leading-snug">
+          <AlertCircle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+          <span>
+            A impressão direta Bluetooth/USB funciona no <strong>Google Chrome</strong> ou{' '}
+            <strong>Edge</strong> (Android ou computador) em HTTPS. No iPhone/Safari, use{' '}
+            <strong>App NIIMBOT</strong> ou <strong>Baixar PNG</strong>.
+          </span>
+        </div>
+      )}
+
+      {/* Blocked by iframe / Permissions Policy Notice */}
+      {!isConnected && isBlockedByIframePolicy && (
+        <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/35 text-[11px] text-amber-100 leading-snug space-y-2">
+          <div className="flex items-start gap-2">
+            <AlertCircle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+            <span>
+              Esta janela de prévia bloqueia o acesso ao <strong>Bluetooth/USB</strong> por
+              política do navegador. Abra o site diretamente em uma nova aba do{' '}
+              <strong>Chrome</strong> ou <strong>Edge</strong> para conectar a B21S.
+            </span>
+          </div>
+          <div className="grid grid-cols-2 gap-1.5">
+            <a
+              href={currentUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="min-h-[34px] px-2.5 rounded-lg bg-[#D4AF37] hover:bg-[#E5C158] text-black font-semibold text-[11px] flex items-center justify-center gap-1.5 transition-colors"
+            >
+              <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">Abrir em nova aba</span>
+            </a>
+            <button
+              type="button"
+              onClick={handleCopyUrl}
+              className="min-h-[34px] px-2.5 rounded-lg bg-[#1A1A20] hover:bg-[#24242C] border border-[#26262E] text-white font-semibold text-[11px] flex items-center justify-center gap-1.5 transition-colors"
+            >
+              {copiedUrl ? (
+                <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+              ) : (
+                <Copy className="w-3.5 h-3.5 shrink-0" />
+              )}
+              <span className="truncate">{copiedUrl ? 'Copiado' : 'Copiar link'}</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Pair Buttons */}
+      {!isConnected && hasAnyDirectSupport && !isBlockedByIframePolicy && (
+        <div className={`grid gap-2 ${bluetoothSupported && serialSupported ? 'grid-cols-2' : 'grid-cols-1'}`}>
+          {bluetoothSupported && (
+            <button
+              type="button"
+              disabled={isConnecting || disabled}
+              onClick={() => handleConnect('bluetooth')}
+              className="min-h-[42px] px-3 rounded-xl bg-[#D4AF37] hover:bg-[#E5C158] disabled:opacity-60 text-black font-semibold text-xs flex items-center justify-center gap-1.5 transition-colors"
+            >
+              {isConnecting && snapshot.connectionType === 'bluetooth' ? (
+                <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+              ) : (
+                <Bluetooth className="w-4 h-4 shrink-0" />
+              )}
+              <span className="truncate">Conectar Bluetooth</span>
+            </button>
+          )}
+          {serialSupported && (
+            <button
+              type="button"
+              disabled={isConnecting || disabled}
+              onClick={() => handleConnect('serial')}
+              className="min-h-[42px] px-3 rounded-xl bg-[#1A1A20] hover:bg-[#24242C] disabled:opacity-60 border border-[#26262E] text-white font-semibold text-xs flex items-center justify-center gap-1.5 transition-colors"
+            >
+              {isConnecting && snapshot.connectionType === 'serial' ? (
+                <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+              ) : (
+                <Usb className="w-4 h-4 text-[#D4AF37] shrink-0" />
+              )}
+              <span className="truncate">Conectar USB</span>
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Density + Advanced Toggle */}
+      <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+        <div className="flex items-center gap-1.5">
+          <span className="text-[11px] font-medium text-zinc-400 mr-0.5">Intensidade:</span>
+          {[1, 2, 3, 4, 5].map((lvl) => {
+            const active = prefs.density === lvl;
+            return (
+              <button
+                key={lvl}
+                type="button"
+                disabled={isPrinting || disabled}
+                onClick={() => onUpdatePrefs({ density: lvl })}
+                className={`w-7 h-7 rounded-lg text-[11px] font-mono-tabular font-bold border transition-colors ${
+                  active
+                    ? 'bg-[#D4AF37] text-black border-[#D4AF37]'
+                    : 'bg-[#121216] text-zinc-300 border-[#26262E] hover:border-zinc-500'
+                }`}
+              >
+                {lvl}
+              </button>
+            );
+          })}
+        </div>
+
+        <button
+          type="button"
+          onClick={() => setShowAdvanced((v) => !v)}
+          className="inline-flex items-center gap-1 text-[11px] font-medium text-zinc-400 hover:text-white py-1 px-2 rounded-lg hover:bg-[#1A1A20] transition-colors"
+        >
+          <SlidersHorizontal className="w-3.5 h-3.5" />
+          <span>Ajustes</span>
+          {showAdvanced ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+        </button>
+      </div>
+
+      {/* Collapsible Advanced Hardware Overrides */}
+      {showAdvanced && (
+        <div className="grid grid-cols-2 gap-2 pt-2 border-t border-[#202028]">
+          <label className="space-y-1">
+            <span className="block text-[10px] font-medium text-zinc-400 uppercase tracking-wide">
+              Tipo de etiqueta
+            </span>
+            <select
+              value={prefs.labelType}
+              disabled={isPrinting || disabled}
+              onChange={(e) => onUpdatePrefs({ labelType: Number(e.target.value) })}
+              className="w-full min-h-[38px] px-2 rounded-lg bg-[#121216] border border-[#26262E] text-xs text-white focus:outline-none focus:border-[#D4AF37]"
+            >
+              {NIIMBOT_LABEL_TYPE_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label className="space-y-1">
+            <span className="block text-[10px] font-medium text-zinc-400 uppercase tracking-wide">
+              Protocolo B21
+            </span>
+            <select
+              value={prefs.taskOverride}
+              disabled={isPrinting || disabled}
+              onChange={(e) =>
+                onUpdatePrefs({ taskOverride: e.target.value as NiimbotTaskOverride })
+              }
+              className="w-full min-h-[38px] px-2 rounded-lg bg-[#121216] border border-[#26262E] text-xs text-white focus:outline-none focus:border-[#D4AF37]"
+            >
+              {NIIMBOT_TASK_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label className="space-y-1">
+            <span className="block text-[10px] font-medium text-zinc-400 uppercase tracking-wide">
+              Direção
+            </span>
+            <select
+              value={prefs.directionOverride}
+              disabled={isPrinting || disabled}
+              onChange={(e) =>
+                onUpdatePrefs({ directionOverride: e.target.value as NiimbotDirectionOverride })
+              }
+              className="w-full min-h-[38px] px-2 rounded-lg bg-[#121216] border border-[#26262E] text-xs text-white focus:outline-none focus:border-[#D4AF37]"
+            >
+              <option value="auto">Automático</option>
+              <option value="top">Topo (padrão B21)</option>
+              <option value="left">Lateral (90°)</option>
+            </select>
+          </label>
+
+          <label className="space-y-1">
+            <span className="block text-[10px] font-medium text-zinc-400 uppercase tracking-wide">
+              Resolução (DPI)
+            </span>
+            <select
+              value={prefs.dpiOverride}
+              disabled={isPrinting || disabled}
+              onChange={(e) => {
+                const val = e.target.value;
+                onUpdatePrefs({
+                  dpiOverride: (val === '203' ? 203 : val === '300' ? 300 : 'auto') as NiimbotDpiOverride,
+                });
+              }}
+              className="w-full min-h-[38px] px-2 rounded-lg bg-[#121216] border border-[#26262E] text-xs text-white focus:outline-none focus:border-[#D4AF37]"
+            >
+              <option value="auto">Automático</option>
+              <option value="203">203 DPI (B21/B21S)</option>
+              <option value="300">300 DPI (B21 Pro)</option>
+            </select>
+          </label>
+
+          <button
+            type="button"
+            disabled={isPrinting || disabled}
+            onClick={() => onUpdatePrefs({ flip180: !prefs.flip180 })}
+            className={`col-span-2 min-h-[36px] px-3 rounded-lg text-xs font-medium border transition-colors ${
+              prefs.flip180
+                ? 'bg-[#D4AF37] text-black border-[#D4AF37]'
+                : 'bg-[#121216] text-zinc-300 border-[#26262E] hover:border-zinc-500'
+            }`}
+          >
+            Girar impressão 180° {prefs.flip180 ? '(ativo)' : '(desativado)'}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
