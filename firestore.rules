@@ -251,9 +251,34 @@ service cloud.firestore {
         && (timeline.size() < 10 || isValidRepairTimelineEntry(timeline[9]));
     }
 
+    function isValidRepairChecklistState(val) {
+      return val in ['ok', 'defeito', 'na'];
+    }
+
+    function isValidRepairChecklist(c) {
+      return c is map
+        && c.keys().hasOnly([
+          'tela', 'faceId', 'cameraTraseira', 'cameraFrontal',
+          'microfone', 'altoFalante', 'carregamento', 'bateria',
+          'botoes', 'wifiBt', 'sinalChip', 'carcaca'
+        ])
+        && (!('tela' in c) || isValidRepairChecklistState(c.tela))
+        && (!('faceId' in c) || isValidRepairChecklistState(c.faceId))
+        && (!('cameraTraseira' in c) || isValidRepairChecklistState(c.cameraTraseira))
+        && (!('cameraFrontal' in c) || isValidRepairChecklistState(c.cameraFrontal))
+        && (!('microfone' in c) || isValidRepairChecklistState(c.microfone))
+        && (!('altoFalante' in c) || isValidRepairChecklistState(c.altoFalante))
+        && (!('carregamento' in c) || isValidRepairChecklistState(c.carregamento))
+        && (!('bateria' in c) || isValidRepairChecklistState(c.bateria))
+        && (!('botoes' in c) || isValidRepairChecklistState(c.botoes))
+        && (!('wifiBt' in c) || isValidRepairChecklistState(c.wifiBt))
+        && (!('sinalChip' in c) || isValidRepairChecklistState(c.sinalChip))
+        && (!('carcaca' in c) || isValidRepairChecklistState(c.carcaca));
+    }
+
     function isValidRepairOrder(data) {
       return data.keys().hasAll(['orderCode', 'trackingToken', 'customerName', 'customerPhone', 'deviceModel', 'problemDescription', 'status', 'timeline', 'createdBy', 'createdByName', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['orderCode', 'trackingToken', 'customerName', 'customerPhone', 'deviceModel', 'deviceStorageGb', 'deviceColor', 'imei', 'problemDescription', 'publicNotes', 'internalNotes', 'status', 'estimatedPrice', 'finalPrice', 'warrantyDays', 'estimatedReadyLabel', 'timeline', 'createdBy', 'createdByName', 'createdAt', 'updatedAt', 'readyAt', 'deliveredAt'])
+        && data.keys().hasOnly(['orderCode', 'trackingToken', 'customerName', 'customerPhone', 'deviceModel', 'deviceStorageGb', 'deviceColor', 'imei', 'problemDescription', 'publicNotes', 'internalNotes', 'status', 'estimatedPrice', 'finalPrice', 'warrantyDays', 'estimatedReadyLabel', 'timeline', 'entryChecklist', 'exitChecklist', 'entryChecklistNote', 'exitChecklistNote', 'shareChecklist', 'createdBy', 'createdByName', 'createdAt', 'updatedAt', 'readyAt', 'deliveredAt'])
         && data.orderCode is string && data.orderCode.size() >= 3 && data.orderCode.size() <= 20
         && isValidTrackingToken(data.trackingToken)
         && data.customerName is string && data.customerName.size() >= 2 && data.customerName.size() <= 80
@@ -271,6 +296,11 @@ service cloud.firestore {
         && (!('warrantyDays' in data) || (data.warrantyDays is int && data.warrantyDays >= 0 && data.warrantyDays <= 1095))
         && (!('estimatedReadyLabel' in data) || (data.estimatedReadyLabel is string && data.estimatedReadyLabel.size() <= 60))
         && isValidRepairTimeline(data.timeline)
+        && (!('entryChecklist' in data) || isValidRepairChecklist(data.entryChecklist))
+        && (!('exitChecklist' in data) || isValidRepairChecklist(data.exitChecklist))
+        && (!('entryChecklistNote' in data) || (data.entryChecklistNote is string && data.entryChecklistNote.size() <= 200))
+        && (!('exitChecklistNote' in data) || (data.exitChecklistNote is string && data.exitChecklistNote.size() <= 200))
+        && (!('shareChecklist' in data) || data.shareChecklist is bool)
         && isValidId(data.createdBy)
         && data.createdByName is string && data.createdByName.size() >= 2 && data.createdByName.size() <= 80
         && data.createdAt is timestamp
@@ -281,7 +311,7 @@ service cloud.firestore {
 
     function isValidRepairTracking(data) {
       return data.keys().hasAll(['orderCode', 'customerFirstName', 'deviceModel', 'problemSummary', 'status', 'storeName', 'timeline', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['orderCode', 'customerFirstName', 'deviceModel', 'deviceStorageGb', 'deviceColor', 'problemSummary', 'publicNotes', 'status', 'estimatedPrice', 'finalPrice', 'warrantyDays', 'estimatedReadyLabel', 'storeName', 'storePhone', 'storeAddress', 'timeline', 'createdAt', 'updatedAt', 'readyAt', 'deliveredAt'])
+        && data.keys().hasOnly(['orderCode', 'customerFirstName', 'deviceModel', 'deviceStorageGb', 'deviceColor', 'problemSummary', 'publicNotes', 'status', 'estimatedPrice', 'finalPrice', 'warrantyDays', 'estimatedReadyLabel', 'storeName', 'storePhone', 'storeAddress', 'timeline', 'entryChecklist', 'exitChecklist', 'entryChecklistNote', 'exitChecklistNote', 'createdAt', 'updatedAt', 'readyAt', 'deliveredAt'])
         && data.orderCode is string && data.orderCode.size() >= 3 && data.orderCode.size() <= 20
         && data.customerFirstName is string && data.customerFirstName.size() >= 1 && data.customerFirstName.size() <= 40
         && data.deviceModel is string && data.deviceModel.size() >= 2 && data.deviceModel.size() <= 80
@@ -298,10 +328,46 @@ service cloud.firestore {
         && (!('storePhone' in data) || (data.storePhone is string && data.storePhone.size() <= 30))
         && (!('storeAddress' in data) || (data.storeAddress is string && data.storeAddress.size() <= 120))
         && isValidRepairTimeline(data.timeline)
+        && (!('entryChecklist' in data) || isValidRepairChecklist(data.entryChecklist))
+        && (!('exitChecklist' in data) || isValidRepairChecklist(data.exitChecklist))
+        && (!('entryChecklistNote' in data) || (data.entryChecklistNote is string && data.entryChecklistNote.size() <= 200))
+        && (!('exitChecklistNote' in data) || (data.exitChecklistNote is string && data.exitChecklistNote.size() <= 200))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp
         && (!('readyAt' in data) || data.readyAt is timestamp)
         && (!('deliveredAt' in data) || data.deliveredAt is timestamp);
+    }
+
+    function isValidRepairPhotoStage(stage) {
+      return stage in ['entrada', 'bancada', 'entrega'];
+    }
+
+    function isValidPhotoDataUrl(dataUrl) {
+      return dataUrl is string
+        && dataUrl.size() >= 32
+        && dataUrl.size() <= 220000
+        && dataUrl.matches('^data:image/(jpeg|webp);base64,[A-Za-z0-9+/=]+$');
+    }
+
+    function isValidRepairPhoto(data) {
+      return data.keys().hasAll(['stage', 'dataUrl', 'visibleToCustomer', 'takenBy', 'takenByName', 'createdAt'])
+        && data.keys().hasOnly(['stage', 'caption', 'dataUrl', 'visibleToCustomer', 'takenBy', 'takenByName', 'createdAt'])
+        && isValidRepairPhotoStage(data.stage)
+        && (!('caption' in data) || (data.caption is string && data.caption.size() <= 120))
+        && isValidPhotoDataUrl(data.dataUrl)
+        && data.visibleToCustomer is bool
+        && isValidId(data.takenBy)
+        && data.takenByName is string && data.takenByName.size() >= 2 && data.takenByName.size() <= 80
+        && data.createdAt is timestamp;
+    }
+
+    function isValidRepairTrackingPhoto(data) {
+      return data.keys().hasAll(['stage', 'dataUrl', 'createdAt'])
+        && data.keys().hasOnly(['stage', 'caption', 'dataUrl', 'createdAt'])
+        && isValidRepairPhotoStage(data.stage)
+        && (!('caption' in data) || (data.caption is string && data.caption.size() <= 120))
+        && isValidPhotoDataUrl(data.dataUrl)
+        && data.createdAt is timestamp;
     }
 
     function isValidAuditLog(data) {
@@ -651,8 +717,43 @@ service cloud.firestore {
             && (!('readyAt' in incoming()) || incoming().readyAt is timestamp)
             && (!('deliveredAt' in incoming()) || incoming().deliveredAt is timestamp)
           )
+          || (
+            incoming().diff(existing()).affectedKeys().hasOnly(['entryChecklist', 'exitChecklist', 'entryChecklistNote', 'exitChecklistNote', 'shareChecklist', 'updatedAt'])
+            && (!('entryChecklist' in incoming()) || isValidRepairChecklist(incoming().entryChecklist))
+            && (!('exitChecklist' in incoming()) || isValidRepairChecklist(incoming().exitChecklist))
+            && (!('entryChecklistNote' in incoming()) || (incoming().entryChecklistNote is string && incoming().entryChecklistNote.size() <= 200))
+            && (!('exitChecklistNote' in incoming()) || (incoming().exitChecklistNote is string && incoming().exitChecklistNote.size() <= 200))
+            && (!('shareChecklist' in incoming()) || incoming().shareChecklist is bool)
+          )
         );
       allow delete: if isValidId(repairId) && isAdmin();
+
+      // 7a. Repair Condition Photos (Staff-Only Subcollection, Master Gate)
+      match /photos/{photoId} {
+        allow get: if isValidId(repairId) && isValidId(photoId) && isActiveStaff();
+        allow list: if isValidId(repairId) && isActiveStaff();
+        allow create: if isValidId(repairId)
+          && isValidId(photoId)
+          && isActiveStaff()
+          && isValidRepairPhoto(incoming())
+          && incoming().takenBy == request.auth.uid
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/repairs/$(repairId));
+        allow update: if isValidId(repairId)
+          && isValidId(photoId)
+          && isActiveStaff()
+          && isValidRepairPhoto(incoming())
+          && incoming().dataUrl == existing().dataUrl
+          && incoming().takenBy == existing().takenBy
+          && incoming().takenByName == existing().takenByName
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['visibleToCustomer', 'caption', 'stage'])
+          && exists(/databases/$(database)/documents/repairs/$(repairId));
+        allow delete: if isValidId(repairId)
+          && isValidId(photoId)
+          && isActiveStaff()
+          && (isAdmin() || existing().takenBy == request.auth.uid);
+      }
     }
 
     // 8. Customer-Safe Repair Tracking Projection (Capability-Token Single-Doc Get Only)
@@ -682,8 +783,38 @@ service cloud.firestore {
             && (!('readyAt' in incoming()) || incoming().readyAt is timestamp)
             && (!('deliveredAt' in incoming()) || incoming().deliveredAt is timestamp)
           )
+          || (
+            incoming().diff(existing()).affectedKeys().hasOnly(['entryChecklist', 'exitChecklist', 'entryChecklistNote', 'exitChecklistNote', 'updatedAt'])
+            && (!('entryChecklist' in incoming()) || isValidRepairChecklist(incoming().entryChecklist))
+            && (!('exitChecklist' in incoming()) || isValidRepairChecklist(incoming().exitChecklist))
+            && (!('entryChecklistNote' in incoming()) || (incoming().entryChecklistNote is string && incoming().entryChecklistNote.size() <= 200))
+            && (!('exitChecklistNote' in incoming()) || (incoming().exitChecklistNote is string && incoming().exitChecklistNote.size() <= 200))
+          )
         );
       allow delete: if isValidTrackingToken(trackingToken) && isAdmin();
+
+      // 8a. Customer-Safe Repair Condition Photos (explicitly shared by staff only)
+      match /photos/{photoId} {
+        allow get: if isValidTrackingToken(trackingToken) && isValidId(photoId);
+        allow list: if isValidTrackingToken(trackingToken);
+        allow create: if isValidTrackingToken(trackingToken)
+          && isValidId(photoId)
+          && isActiveStaff()
+          && isValidRepairTrackingPhoto(incoming())
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/repairTracking/$(trackingToken));
+        allow update: if isValidTrackingToken(trackingToken)
+          && isValidId(photoId)
+          && isActiveStaff()
+          && isValidRepairTrackingPhoto(incoming())
+          && incoming().dataUrl == existing().dataUrl
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['caption', 'stage'])
+          && exists(/databases/$(database)/documents/repairTracking/$(trackingToken));
+        allow delete: if isValidTrackingToken(trackingToken)
+          && isValidId(photoId)
+          && isActiveStaff();
+      }
     }
   }
 }

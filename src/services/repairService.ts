@@ -12,6 +12,7 @@ import { db, handleFirestoreError, OperationType } from '../firebase';
 import {
   SCHEMA_LIMITS,
   type AuditAction,
+  type RepairChecklist,
   type RepairOrder,
   type RepairStatus,
   type RepairTimelineEntry,
@@ -26,6 +27,7 @@ import {
   getFirstName,
   REPAIR_STATUS_LABELS,
 } from '../utils/formatters';
+import { sanitizeRepairChecklist } from '../utils/repairChecklist';
 
 interface ActorContext {
   uid: string;
@@ -48,6 +50,9 @@ export interface RepairFormInput {
   finalPrice?: number;
   warrantyDays?: number;
   estimatedReadyLabel?: string;
+  entryChecklist?: RepairChecklist;
+  entryChecklistNote?: string;
+  shareChecklist?: boolean;
 }
 
 function clampString(value: string, max: number): string {
@@ -267,6 +272,13 @@ export async function createRepairOrder(
   const auditRef = doc(collection(db, 'auditLogs'));
   const batch = writeBatch(db);
 
+  const sanitizedEntryChecklist = sanitizeRepairChecklist(input.entryChecklist);
+  const hasEntryChecklist = Object.keys(sanitizedEntryChecklist).length > 0;
+  const entryChecklistNote = input.entryChecklistNote
+    ? clampString(input.entryChecklistNote, SCHEMA_LIMITS.REPAIR_CHECKLIST_NOTE_MAX)
+    : '';
+  const shareChecklist = Boolean(input.shareChecklist);
+
   batch.set(repairRef, {
     orderCode,
     trackingToken,
@@ -284,6 +296,9 @@ export async function createRepairOrder(
     ...(finalPrice !== undefined ? { finalPrice } : {}),
     ...(warrantyDays !== undefined ? { warrantyDays } : {}),
     ...(estimatedReadyLabel ? { estimatedReadyLabel } : {}),
+    ...(hasEntryChecklist ? { entryChecklist: sanitizedEntryChecklist } : {}),
+    ...(entryChecklistNote ? { entryChecklistNote } : {}),
+    ...(shareChecklist ? { shareChecklist: true } : {}),
     timeline: initialTimeline,
     createdBy: actor.uid,
     createdByName: clampString(actor.displayName, SCHEMA_LIMITS.DISPLAY_NAME_MAX),
@@ -307,6 +322,8 @@ export async function createRepairOrder(
     ...(finalPrice !== undefined ? { finalPrice } : {}),
     ...(warrantyDays !== undefined ? { warrantyDays } : {}),
     ...(estimatedReadyLabel ? { estimatedReadyLabel } : {}),
+    ...(shareChecklist && hasEntryChecklist ? { entryChecklist: sanitizedEntryChecklist } : {}),
+    ...(shareChecklist && entryChecklistNote ? { entryChecklistNote } : {}),
     storeName,
     ...(storePhone ? { storePhone } : {}),
     ...(storeAddress ? { storeAddress } : {}),
@@ -675,10 +692,90 @@ export async function updateRepairStatus(
   return {};
 }
 
+export async function saveRepairChecklist(
+  existing: RepairOrder,
+  payload: {
+    entryChecklist: RepairChecklist;
+    exitChecklist: RepairChecklist;
+    entryChecklistNote: string;
+    exitChecklistNote: string;
+    shareChecklist: boolean;
+  },
+  actor: ActorContext
+): Promise<{ warning?: string }> {
+  const cleanEntry = sanitizeRepairChecklist(payload.entryChecklist);
+  const cleanExit = sanitizeRepairChecklist(payload.exitChecklist);
+  const hasEntry = Object.keys(cleanEntry).length > 0;
+  const hasExit = Object.keys(cleanExit).length > 0;
+  const entryNote = clampString(
+    payload.entryChecklistNote || '',
+    SCHEMA_LIMITS.REPAIR_CHECKLIST_NOTE_MAX
+  );
+  const exitNote = clampString(
+    payload.exitChecklistNote || '',
+    SCHEMA_LIMITS.REPAIR_CHECKLIST_NOTE_MAX
+  );
+  const share = Boolean(payload.shareChecklist);
+
+  const repairRef = doc(db, 'repairs', existing.id);
+  const repairPatch: Record<string, unknown> = {
+    entryChecklist: hasEntry ? cleanEntry : deleteField(),
+    exitChecklist: hasExit ? cleanExit : deleteField(),
+    entryChecklistNote: entryNote ? entryNote : deleteField(),
+    exitChecklistNote: exitNote ? exitNote : deleteField(),
+    shareChecklist: share,
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    await updateDoc(repairRef, repairPatch);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `repairs/${existing.id}`);
+  }
+
+  let warning: string | undefined;
+
+  if (isValidTrackingTokenSyntax(existing.trackingToken)) {
+    const trackingRef = doc(db, 'repairTracking', existing.trackingToken);
+    try {
+      const trackingPatch: Record<string, unknown> = {
+        entryChecklist: share && hasEntry ? cleanEntry : deleteField(),
+        exitChecklist: share && hasExit ? cleanExit : deleteField(),
+        entryChecklistNote: share && entryNote ? entryNote : deleteField(),
+        exitChecklistNote: share && exitNote ? exitNote : deleteField(),
+        updatedAt: serverTimestamp(),
+      };
+      await updateDoc(trackingRef, trackingPatch);
+    } catch (error) {
+      console.warn('[Firestore Error - repairTracking checklist sync]:', error);
+      warning = 'Checklist salvo na OS, mas não foi possível sincronizar com o link público.';
+    }
+  }
+
+  try {
+    await setDoc(
+      doc(collection(db, 'auditLogs')),
+      buildAuditPayload(
+        actor,
+        'UPDATE_REPAIR',
+        existing.id,
+        `Atualizou checklist de ${existing.orderCode} (${existing.deviceModel})`
+      )
+    );
+  } catch (error) {
+    console.warn('[Firestore Error - auditLogs checklist]:', error);
+  }
+
+  return warning ? { warning } : {};
+}
+
 export async function deleteRepairOrder(
   repair: RepairOrder,
   actor: ActorContext
 ): Promise<void> {
+  const { deleteAllRepairPhotos } = await import('./repairPhotoService');
+  await deleteAllRepairPhotos(repair);
+
   const repairRef = doc(db, 'repairs', repair.id);
   const trackingRef = doc(db, 'repairTracking', repair.trackingToken);
   const auditRef = doc(collection(db, 'auditLogs'));

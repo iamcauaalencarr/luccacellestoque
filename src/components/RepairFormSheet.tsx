@@ -17,6 +17,15 @@ import {
   REPAIR_STATUS_LABELS,
   REPAIR_STATUS_ORDER,
 } from '../utils/formatters';
+import { addRepairPhoto } from '../services/repairPhotoService';
+import {
+  RepairPhotosSection,
+  type PendingRepairPhoto,
+} from './RepairPhotosSection';
+import {
+  RepairChecklistSection,
+  type RepairChecklistDraft,
+} from './RepairChecklistSection';
 
 interface RepairFormSheetProps {
   open: boolean;
@@ -54,6 +63,12 @@ export function RepairFormSheet({
   const [finalPrice, setFinalPrice] = useState('');
   const [warrantyDays, setWarrantyDays] = useState('90');
   const [estimatedReadyLabel, setEstimatedReadyLabel] = useState('');
+  const [pendingPhotos, setPendingPhotos] = useState<PendingRepairPhoto[]>([]);
+  const [checklistDraft, setChecklistDraft] = useState<RepairChecklistDraft>({
+    entryChecklist: {},
+    entryChecklistNote: '',
+    shareChecklist: false,
+  });
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -97,6 +112,12 @@ export function RepairFormSheet({
       setWarrantyDays('90');
       setEstimatedReadyLabel('');
     }
+    setPendingPhotos([]);
+    setChecklistDraft({
+      entryChecklist: {},
+      entryChecklistNote: '',
+      shareChecklist: false,
+    });
   }, [open, editingRepair]);
 
   useEffect(() => {
@@ -163,6 +184,13 @@ export function RepairFormSheet({
       finalPrice: parsedFinal,
       warrantyDays: warrantyDays.trim() ? Number(warrantyDays) : undefined,
       estimatedReadyLabel: estimatedReadyLabel.trim() || undefined,
+      ...(!editingRepair
+        ? {
+            entryChecklist: checklistDraft.entryChecklist,
+            entryChecklistNote: checklistDraft.entryChecklistNote,
+            shareChecklist: checklistDraft.shareChecklist,
+          }
+        : {}),
     };
 
     const actor = {
@@ -178,6 +206,24 @@ export function RepairFormSheet({
         onUpdated(`OS ${editingRepair.orderCode} atualizada com sucesso.`);
       } else {
         const created = await createRepairOrder(payload, settings, actor);
+        if (pendingPhotos.length > 0) {
+          for (const photo of pendingPhotos) {
+            try {
+              await addRepairPhoto(
+                { id: created.id, trackingToken: created.trackingToken },
+                {
+                  stage: photo.stage,
+                  caption: photo.caption,
+                  dataUrl: photo.dataUrl,
+                  visibleToCustomer: photo.visibleToCustomer,
+                },
+                actor
+              );
+            } catch {
+              onError('A OS foi criada, mas uma das fotos não pôde ser enviada.');
+            }
+          }
+        }
         onCreated(created);
       }
       onClose();
@@ -448,6 +494,27 @@ export function RepairFormSheet({
               className="w-full min-h-[46px] px-3.5 rounded-xl bg-[#0D0D11] border border-[#26262E] text-white placeholder:text-zinc-500 text-sm focus:outline-none focus:border-[#D4AF37]"
             />
           </div>
+
+          {!editingRepair && (
+            <div className="pt-1 border-t border-[#26262E] space-y-4">
+              <RepairChecklistSection
+                mode="draft"
+                value={checklistDraft}
+                onChange={setChecklistDraft}
+                disabled={saving}
+              />
+              <RepairPhotosSection
+                mode="draft"
+                pendingPhotos={pendingPhotos}
+                onChangePending={setPendingPhotos}
+                disabled={saving}
+                defaultStage="entrada"
+                onNotify={(type, text) => {
+                  if (type === 'error') onError(text);
+                }}
+              />
+            </div>
+          )}
 
           <div className="pt-2 flex flex-col-reverse sm:flex-row gap-2.5 sm:justify-end">
             <button

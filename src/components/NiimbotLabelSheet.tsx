@@ -10,6 +10,7 @@ import {
   Printer,
   Share2,
   Square,
+  Usb,
   X,
 } from 'lucide-react';
 import type { DeviceItem, LabelPresetId, LabelStyleId, StoreSettings } from '../types';
@@ -56,6 +57,7 @@ export function NiimbotLabelSheet({
     serialSupported,
     bluetoothBlocked,
     serialBlocked,
+    envReason,
   } = useNiimbotPrinter();
   const [presetId, setPresetId] = useState<LabelPresetId>(settings.defaultLabelPresetId);
   const [styleId, setStyleId] = useState<LabelStyleId>(settings.defaultLabelStyleId);
@@ -191,7 +193,8 @@ export function NiimbotLabelSheet({
 
   const isPrinterConnected = snapshot.status === 'connected' || snapshot.status === 'printing';
   const hasDirectSupport =
-    (bluetoothSupported && !bluetoothBlocked) || (serialSupported && !serialBlocked);
+    envReason !== 'ios' &&
+    ((bluetoothSupported && !bluetoothBlocked) || (serialSupported && !serialBlocked));
 
   const setSafeCopies = (next: number) => {
     setCopies(Math.max(1, Math.min(999, Math.floor(next) || 1)));
@@ -200,8 +203,8 @@ export function NiimbotLabelSheet({
   const handleNiimbotDirectPrint = async () => {
     if (!isPrinterConnected) {
       try {
-        const useBt = bluetoothSupported && !bluetoothBlocked;
-        await niimbotPrinter.connect(useBt ? 'bluetooth' : 'serial');
+        const useSerial = serialSupported && !serialBlocked;
+        await niimbotPrinter.connect(useSerial ? 'serial' : 'bluetooth');
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Falha ao conectar impressora.';
         if (!msg.toLowerCase().includes('cancelada')) onNotify('error', msg);
@@ -632,13 +635,17 @@ export function NiimbotLabelSheet({
                     <Loader2 className="w-4 h-4 animate-spin shrink-0" />
                   ) : isPrinterConnected ? (
                     <Printer className="w-4 h-4 shrink-0" />
+                  ) : serialSupported && !serialBlocked ? (
+                    <Usb className="w-4 h-4 shrink-0" />
                   ) : (
                     <Bluetooth className="w-4 h-4 shrink-0" />
                   )}
                   <span className="truncate">
                     {isPrinterConnected
                       ? `Imprimir ${copies} ${copies === 1 ? 'etiqueta' : 'etiquetas'} na NIIMBOT`
-                      : `Conectar e imprimir (${copies}x)`}
+                      : serialSupported && !serialBlocked
+                        ? `Conectar USB e imprimir (${copies}x)`
+                        : `Conectar e imprimir (${copies}x)`}
                   </span>
                 </button>
               )

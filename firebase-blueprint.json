@@ -539,6 +539,89 @@
         "updatedBy",
         "updatedAt"
       ]
+    },
+    "RepairPhoto": {
+      "title": "RepairPhoto",
+      "description": "Compressed intake, bench, or delivery condition photo stored in a subcollection under a repair order.",
+      "type": "object",
+      "properties": {
+        "stage": {
+          "type": "string",
+          "enum": ["entrada", "bancada", "entrega"]
+        },
+        "caption": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "dataUrl": {
+          "type": "string",
+          "maxLength": 220000,
+          "pattern": "^data:image/(jpeg|webp);base64,[A-Za-z0-9+/=]+$"
+        },
+        "visibleToCustomer": {
+          "type": "boolean"
+        },
+        "takenBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "takenByName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["stage", "dataUrl", "visibleToCustomer", "takenBy", "takenByName", "createdAt"]
+    },
+    "RepairTrackingPhoto": {
+      "title": "RepairTrackingPhoto",
+      "description": "Public customer-safe mirror of a repair condition photo explicitly marked visibleToCustomer by staff.",
+      "type": "object",
+      "properties": {
+        "stage": {
+          "type": "string",
+          "enum": ["entrada", "bancada", "entrega"]
+        },
+        "caption": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "dataUrl": {
+          "type": "string",
+          "maxLength": 220000,
+          "pattern": "^data:image/(jpeg|webp);base64,[A-Za-z0-9+/=]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["stage", "dataUrl", "createdAt"]
+    },
+    "RepairChecklist": {
+      "title": "RepairChecklist",
+      "description": "Device inspection checklist map (intake and delivery) stored on a repair order and optionally mirrored to the customer tracking page.",
+      "type": "object",
+      "properties": {
+        "tela": { "type": "string", "enum": ["ok", "defeito", "na"] },
+        "faceId": { "type": "string", "enum": ["ok", "defeito", "na"] },
+        "cameraTraseira": { "type": "string", "enum": ["ok", "defeito", "na"] },
+        "cameraFrontal": { "type": "string", "enum": ["ok", "defeito", "na"] },
+        "microfone": { "type": "string", "enum": ["ok", "defeito", "na"] },
+        "altoFalante": { "type": "string", "enum": ["ok", "defeito", "na"] },
+        "carregamento": { "type": "string", "enum": ["ok", "defeito", "na"] },
+        "bateria": { "type": "string", "enum": ["ok", "defeito", "na"] },
+        "botoes": { "type": "string", "enum": ["ok", "defeito", "na"] },
+        "wifiBt": { "type": "string", "enum": ["ok", "defeito", "na"] },
+        "sinalChip": { "type": "string", "enum": ["ok", "defeito", "na"] },
+        "carcaca": { "type": "string", "enum": ["ok", "defeito", "na"] }
+      }
     }
   },
   "firestore": {
@@ -577,6 +660,18 @@
         "$ref": "#/entities/StoreSettings"
       },
       "description": "Central store settings document (/settings/store) readable by active staff and writable only by admins."
+    },
+    "/repairs/{repairId}/photos/{photoId}": {
+      "schema": {
+        "$ref": "#/entities/RepairPhoto"
+      },
+      "description": "Staff-only condition photos attached to a repair order."
+    },
+    "/repairTracking/{trackingToken}/photos/{photoId}": {
+      "schema": {
+        "$ref": "#/entities/RepairTrackingPhoto"
+      },
+      "description": "Public customer-visible condition photos mirrored from a repair order."
     }
   }
 }

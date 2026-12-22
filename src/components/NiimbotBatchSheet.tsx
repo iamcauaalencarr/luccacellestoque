@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bluetooth,
   Check,
+  FileDown,
   Loader2,
   Minus,
   Plus,
@@ -9,6 +10,7 @@ import {
   RotateCcw,
   Search,
   Square,
+  Usb,
   X,
 } from 'lucide-react';
 import type { DeviceItem, LabelPresetId, LabelStyleId, StoreSettings } from '../types';
@@ -20,6 +22,7 @@ import {
   getAvailableColorVariants,
 } from '../utils/formatters';
 import {
+  getDeviceShortCode,
   LABEL_STYLES,
   type LabelPreset,
   NIIMBOT_PRESETS,
@@ -31,6 +34,7 @@ import {
   type NiimbotQueueProgress,
 } from '../utils/niimbotDirectPrinter';
 import { NiimbotPrinterControls, useNiimbotPrinter } from './NiimbotPrinterControls';
+import { buildBarcodeData, ThermalLabelMarkup } from './ThermalLabelCard';
 
 interface NiimbotBatchSheetProps {
   open: boolean;
@@ -94,6 +98,7 @@ export function NiimbotBatchSheet({
     serialSupported,
     bluetoothBlocked,
     serialBlocked,
+    envReason,
   } = useNiimbotPrinter();
 
   const [search, setSearch] = useState('');
@@ -162,9 +167,53 @@ export function NiimbotBatchSheet({
     [entries, quantities]
   );
 
+  const storeHeading = (settings.storeName || 'Lucca Cell').trim().toUpperCase() || 'LUCCA CELL';
+
+  const printablePages = useMemo(() => {
+    if (!open || totalLabels === 0) return [];
+    const pages: {
+      pageKey: string;
+      device: DeviceItem;
+      shortCode: string;
+      barcodeBars: ReturnType<typeof buildBarcodeData>['bars'];
+      totalUnits: number;
+    }[] = [];
+    for (const entry of entries) {
+      const qty = Math.min(200, Math.max(0, quantities[entry.key] || 0));
+      if (qty <= 0) continue;
+      const effectiveDevice: DeviceItem = { ...entry.device, color: entry.color };
+      const shortCode = getDeviceShortCode(effectiveDevice, settings.labelPrefix);
+      const barcodeData = buildBarcodeData(shortCode);
+      for (let i = 0; i < qty; i++) {
+        pages.push({
+          pageKey: `${entry.key}-${i}`,
+          device: effectiveDevice,
+          shortCode,
+          barcodeBars: barcodeData.bars,
+          totalUnits: barcodeData.totalUnits,
+        });
+      }
+    }
+    return pages;
+  }, [open, totalLabels, entries, quantities, settings.labelPrefix]);
+
   if (!open) return null;
 
   const isConnected = snapshot.status === 'connected' || snapshot.status === 'printing';
+  const canUseDirectConnection =
+    envReason !== 'ios' &&
+    ((bluetoothSupported && !bluetoothBlocked) || (serialSupported && !serialBlocked));
+
+  const handleSystemBatchPrint = () => {
+    if (totalLabels === 0) {
+      onNotify('info', 'Defina pelo menos 1 etiqueta para gerar o PDF/impressão.');
+      return;
+    }
+    if (totalLabels > 200) {
+      onNotify('info', 'Impressão PDF limitada a 200 páginas por vez (as primeiras 200 foram preparadas).');
+    }
+    window.print();
+  };
 
   const setQty = (key: string, next: number) => {
     const clean = Math.max(0, Math.min(999, Math.floor(next) || 0));
@@ -199,7 +248,7 @@ export function NiimbotBatchSheet({
 
   const runPrintBatch = async (targetKeys?: string[]) => {
     if (!isConnected) {
-      onNotify('info', 'Conecte a impressora NIIMBOT via Bluetooth ou USB primeiro.');
+      onNotify('info', 'Conecte a impressora NIIMBOT pelo cabo USB (ou Bluetooth) primeiro.');
       return;
     }
 
@@ -299,16 +348,64 @@ export function NiimbotBatchSheet({
     : 0;
 
   return (
-    <div
-      onClick={(e) => {
-        if (e.target === e.currentTarget && !isPrinting) onClose();
-      }}
-      className="print:hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="niimbot-batch-title"
-    >
-      <div className="w-full sm:max-w-2xl bg-[#121216] border-t sm:border border-[#26262E] rounded-t-3xl sm:rounded-2xl max-h-[92dvh] flex flex-col overflow-hidden">
+    <>
+      <style>{`
+        @media print {
+          @page {
+            size: ${preset.widthMm}mm ${preset.heightMm}mm;
+            margin: 0;
+          }
+        }
+      `}</style>
+
+      {/* Printable Multi-Page Thermal Batch Area (works on Safari, iOS, Firefox, Chrome) */}
+      {printablePages.length > 0 && (
+        <div id="niimbot-batch-print-area" aria-hidden="true" className="hidden bg-white text-black">
+          {printablePages.map((pg) => (
+            <div
+              key={pg.pageKey}
+              className="niimbot-batch-page"
+              style={{
+                width: `${preset.widthMm}mm`,
+                height: `${preset.heightMm}mm`,
+                padding:
+                  styleId === 'minimal'
+                    ? preset.compact
+                      ? '1.2mm 2mm'
+                      : preset.widthMm <= 35
+                        ? '1.4mm 1.8mm'
+                        : '2.2mm 2.6mm'
+                    : '0.8mm',
+              }}
+            >
+              <ThermalLabelMarkup
+                device={pg.device}
+                preset={preset}
+                styleId={styleId}
+                storeHeading={storeHeading}
+                showStore={showStore}
+                showPrice={showPrice}
+                showBarcode={showBarcode}
+                shortCode={pg.shortCode}
+                barcodeBars={pg.barcodeBars}
+                totalUnits={pg.totalUnits}
+                isPrintMode
+              />
+            </div>
+          ))}
+        </div>
+      )}
+
+      <div
+        onClick={(e) => {
+          if (e.target === e.currentTarget && !isPrinting) onClose();
+        }}
+        className="print:hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="niimbot-batch-title"
+      >
+        <div className="w-full sm:max-w-2xl bg-[#121216] border-t sm:border border-[#26262E] rounded-t-3xl sm:rounded-2xl max-h-[92dvh] flex flex-col overflow-hidden">
         <div className="sm:hidden w-10 h-1.5 bg-zinc-700 rounded-full mx-auto mt-3 shrink-0" />
 
         {/* Header */}
@@ -594,7 +691,7 @@ export function NiimbotBatchSheet({
             </button>
           )}
 
-          <div className="flex items-center gap-2">
+          <div className="space-y-2">
             {isPrinting ? (
               <button
                 type="button"
@@ -607,51 +704,85 @@ export function NiimbotBatchSheet({
                 <Square className="w-4 h-4 fill-current shrink-0" />
                 <span>Cancelar fila</span>
               </button>
-            ) : !isConnected &&
-              ((bluetoothSupported && !bluetoothBlocked) ||
-                (serialSupported && !serialBlocked)) ? (
-              <button
-                type="button"
-                disabled={snapshot.status === 'connecting'}
-                onClick={async () => {
-                  try {
-                    const useBt = bluetoothSupported && !bluetoothBlocked;
-                    const info = await niimbotPrinter.connect(useBt ? 'bluetooth' : 'serial');
-                    onNotify(
-                      'success',
-                      `Conectado a ${info.modelName || info.deviceName || 'NIIMBOT'}!`
-                    );
-                  } catch (err) {
-                    const msg = err instanceof Error ? err.message : 'Erro ao conectar.';
-                    if (!msg.toLowerCase().includes('cancelada')) onNotify('error', msg);
-                  }
-                }}
-                className="w-full min-h-[48px] px-4 rounded-xl bg-[#D4AF37] hover:bg-[#E5C158] disabled:opacity-50 text-black font-semibold text-sm flex items-center justify-center gap-2 transition-colors"
-              >
-                {snapshot.status === 'connecting' ? (
-                  <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+            ) : canUseDirectConnection ? (
+              <>
+                {!isConnected ? (
+                  <button
+                    type="button"
+                    disabled={snapshot.status === 'connecting'}
+                    onClick={async () => {
+                      try {
+                        const useSerial = serialSupported && !serialBlocked;
+                        const info = await niimbotPrinter.connect(useSerial ? 'serial' : 'bluetooth');
+                        onNotify(
+                          'success',
+                          `Conectado a ${info.modelName || info.deviceName || 'NIIMBOT'}!`
+                        );
+                      } catch (err) {
+                        const msg = err instanceof Error ? err.message : 'Erro ao conectar.';
+                        if (!msg.toLowerCase().includes('cancelada')) onNotify('error', msg);
+                      }
+                    }}
+                    className="w-full min-h-[48px] px-4 rounded-xl bg-[#D4AF37] hover:bg-[#E5C158] disabled:opacity-50 text-black font-semibold text-sm flex items-center justify-center gap-2 transition-colors"
+                  >
+                    {snapshot.status === 'connecting' ? (
+                      <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                    ) : serialSupported && !serialBlocked ? (
+                      <Usb className="w-4 h-4 shrink-0" />
+                    ) : (
+                      <Bluetooth className="w-4 h-4 shrink-0" />
+                    )}
+                    <span>
+                      {serialSupported && !serialBlocked
+                        ? `Conectar USB e imprimir (${totalLabels})`
+                        : `Conectar NIIMBOT para imprimir (${totalLabels})`}
+                    </span>
+                  </button>
                 ) : (
-                  <Bluetooth className="w-4 h-4 shrink-0" />
+                  <button
+                    type="button"
+                    disabled={totalLabels === 0}
+                    onClick={() => runPrintBatch()}
+                    className="w-full min-h-[48px] px-4 rounded-xl bg-[#D4AF37] hover:bg-[#E5C158] disabled:opacity-40 text-black font-semibold text-sm flex items-center justify-center gap-2 transition-colors"
+                  >
+                    <Printer className="w-4 h-4 shrink-0" />
+                    <span>
+                      Imprimir {totalLabels}{' '}
+                      {totalLabels === 1 ? 'etiqueta' : 'etiquetas'} na NIIMBOT
+                    </span>
+                  </button>
                 )}
-                <span>Conectar NIIMBOT para imprimir ({totalLabels})</span>
-              </button>
+
+                <button
+                  type="button"
+                  disabled={totalLabels === 0}
+                  onClick={handleSystemBatchPrint}
+                  className="w-full min-h-[40px] px-4 rounded-xl bg-[#1A1A20] hover:bg-[#24242C] disabled:opacity-40 border border-[#26262E] text-zinc-200 font-medium text-xs flex items-center justify-center gap-1.5 transition-colors"
+                >
+                  <FileDown className="w-4 h-4 text-[#D4AF37] shrink-0" />
+                  <span>
+                    Imprimir / Salvar PDF em lote ({totalLabels}) — sem cabo
+                  </span>
+                </button>
+              </>
             ) : (
               <button
                 type="button"
-                disabled={totalLabels === 0 || !isConnected}
-                onClick={() => runPrintBatch()}
+                disabled={totalLabels === 0}
+                onClick={handleSystemBatchPrint}
                 className="w-full min-h-[48px] px-4 rounded-xl bg-[#D4AF37] hover:bg-[#E5C158] disabled:opacity-40 text-black font-semibold text-sm flex items-center justify-center gap-2 transition-colors"
               >
-                <Printer className="w-4 h-4 shrink-0" />
+                <FileDown className="w-4 h-4 shrink-0" />
                 <span>
-                  Imprimir {totalLabels}{' '}
-                  {totalLabels === 1 ? 'etiqueta' : 'etiquetas'} na NIIMBOT
+                  Imprimir / Salvar PDF em lote ({totalLabels}{' '}
+                  {totalLabels === 1 ? 'etiqueta' : 'etiquetas'})
                 </span>
               </button>
             )}
           </div>
         </div>
       </div>
-    </div>
+      </div>
+    </>
   );
 }

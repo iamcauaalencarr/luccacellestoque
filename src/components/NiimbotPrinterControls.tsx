@@ -15,6 +15,7 @@ import {
   Usb,
 } from 'lucide-react';
 import {
+  getNiimbotEnvironmentReason,
   isBluetoothBlockedByPolicy,
   isPermissionsPolicyError,
   isSerialBlockedByPolicy,
@@ -61,6 +62,7 @@ export function useNiimbotPrinter() {
     serialSupported: isWebSerialSupported(),
     bluetoothBlocked: isBluetoothBlockedByPolicy(),
     serialBlocked: isSerialBlockedByPolicy(),
+    envReason: getNiimbotEnvironmentReason(),
   };
 }
 
@@ -93,9 +95,11 @@ export function NiimbotPrinterControls({
   const hasAnyDirectSupport = bluetoothSupported || serialSupported;
   const bluetoothBlocked = isBluetoothBlockedByPolicy();
   const serialBlocked = isSerialBlockedByPolicy();
+  const envReason = getNiimbotEnvironmentReason();
+  const isIosBlocked = envReason === 'ios';
   const isBlockedByIframePolicy =
-    policyBlockedAtRuntime ||
-    (bluetoothSupported && bluetoothBlocked && (!serialSupported || serialBlocked));
+    !isIosBlocked &&
+    (policyBlockedAtRuntime || envReason === 'iframe_blocked');
   const currentUrl = typeof window !== 'undefined' ? window.location.href : '';
 
   const handleCopyUrl = async () => {
@@ -156,7 +160,7 @@ export function NiimbotPrinterControls({
                 <BluetoothConnected className="w-4 h-4" />
               )
             ) : (
-              <Bluetooth className="w-4 h-4" />
+              <Usb className="w-4 h-4" />
             )}
           </div>
           <div className="min-w-0">
@@ -173,8 +177,8 @@ export function NiimbotPrinterControls({
                     snapshot.taskType ? ` · ${snapshot.taskType}` : ''
                   }`
                 : hasAnyDirectSupport
-                  ? 'Pareie para imprimir sem limite de cópias'
-                  : 'Navegador sem Bluetooth direto'}
+                  ? 'Padrão por cabo USB · sem limite de cópias'
+                  : 'Navegador sem USB/Bluetooth direto'}
             </p>
           </div>
         </div>
@@ -201,27 +205,37 @@ export function NiimbotPrinterControls({
         </div>
       </div>
 
-      {/* Unsupported Browser Notice */}
-      {!hasAnyDirectSupport && (
+      {/* Unsupported Browser / iOS Notice */}
+      {!isConnected && (isIosBlocked || !hasAnyDirectSupport) && (
         <div className="flex items-start gap-2 p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-[11px] text-amber-200 leading-snug">
           <AlertCircle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
-          <span>
-            A impressão direta Bluetooth/USB funciona no <strong>Google Chrome</strong> ou{' '}
-            <strong>Edge</strong> (Android ou computador) em HTTPS. No iPhone/Safari, use{' '}
-            <strong>App NIIMBOT</strong> ou <strong>Baixar PNG</strong>.
-          </span>
+          {isIosBlocked ? (
+            <span>
+              No <strong>iPhone/iPad</strong> a Apple bloqueia Bluetooth e USB em{' '}
+              <strong>todos os navegadores</strong> (até no Chrome). Use{' '}
+              <strong>Imprimir / PDF em lote</strong> logo abaixo ou abra este site no{' '}
+              <strong>computador (Chrome/Edge)</strong>.
+            </span>
+          ) : (
+            <span>
+              Este navegador não permite acesso direto ao <strong>Bluetooth/USB</strong>. Abra no{' '}
+              <strong>Google Chrome</strong> ou <strong>Edge</strong> (computador ou Android) — ou
+              use <strong>Imprimir / PDF em lote</strong> logo abaixo sem precisar de Bluetooth.
+            </span>
+          )}
         </div>
       )}
 
       {/* Blocked by iframe / Permissions Policy Notice */}
-      {!isConnected && isBlockedByIframePolicy && (
+      {!isConnected && !isIosBlocked && isBlockedByIframePolicy && (
         <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/35 text-[11px] text-amber-100 leading-snug space-y-2">
           <div className="flex items-start gap-2">
             <AlertCircle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
             <span>
               Esta janela de prévia bloqueia o acesso ao <strong>Bluetooth/USB</strong> por
               política do navegador. Abra o site diretamente em uma nova aba do{' '}
-              <strong>Chrome</strong> ou <strong>Edge</strong> para conectar a B21S.
+              <strong>Chrome</strong> ou <strong>Edge</strong> — ou use{' '}
+              <strong>Imprimir / PDF em lote</strong> abaixo.
             </span>
           </div>
           <div className="grid grid-cols-2 gap-1.5">
@@ -250,38 +264,60 @@ export function NiimbotPrinterControls({
         </div>
       )}
 
-      {/* Pair Buttons */}
-      {!isConnected && hasAnyDirectSupport && !isBlockedByIframePolicy && (
-        <div className={`grid gap-2 ${bluetoothSupported && serialSupported ? 'grid-cols-2' : 'grid-cols-1'}`}>
-          {bluetoothSupported && (
-            <button
-              type="button"
-              disabled={isConnecting || disabled}
-              onClick={() => handleConnect('bluetooth')}
-              className="min-h-[42px] px-3 rounded-xl bg-[#D4AF37] hover:bg-[#E5C158] disabled:opacity-60 text-black font-semibold text-xs flex items-center justify-center gap-1.5 transition-colors"
-            >
-              {isConnecting && snapshot.connectionType === 'bluetooth' ? (
-                <Loader2 className="w-4 h-4 animate-spin shrink-0" />
-              ) : (
-                <Bluetooth className="w-4 h-4 shrink-0" />
-              )}
-              <span className="truncate">Conectar Bluetooth</span>
-            </button>
-          )}
-          {serialSupported && (
-            <button
-              type="button"
-              disabled={isConnecting || disabled}
-              onClick={() => handleConnect('serial')}
-              className="min-h-[42px] px-3 rounded-xl bg-[#1A1A20] hover:bg-[#24242C] disabled:opacity-60 border border-[#26262E] text-white font-semibold text-xs flex items-center justify-center gap-1.5 transition-colors"
-            >
-              {isConnecting && snapshot.connectionType === 'serial' ? (
-                <Loader2 className="w-4 h-4 animate-spin shrink-0" />
-              ) : (
-                <Usb className="w-4 h-4 text-[#D4AF37] shrink-0" />
-              )}
-              <span className="truncate">Conectar USB</span>
-            </button>
+      {/* Pair Buttons (USB Cable as Default) */}
+      {!isConnected && !isIosBlocked && hasAnyDirectSupport && !isBlockedByIframePolicy && (
+        <div className="space-y-2">
+          <div
+            className={`grid gap-2 ${
+              serialSupported && !serialBlocked && bluetoothSupported && !bluetoothBlocked
+                ? 'grid-cols-2'
+                : 'grid-cols-1'
+            }`}
+          >
+            {serialSupported && !serialBlocked && (
+              <button
+                type="button"
+                disabled={isConnecting || disabled}
+                onClick={() => handleConnect('serial')}
+                className="min-h-[42px] px-3 rounded-xl bg-[#D4AF37] hover:bg-[#E5C158] disabled:opacity-60 text-black font-semibold text-xs flex items-center justify-center gap-1.5 transition-colors"
+              >
+                {isConnecting && snapshot.connectionType === 'serial' ? (
+                  <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                ) : (
+                  <Usb className="w-4 h-4 shrink-0" />
+                )}
+                <span className="truncate">Conectar USB (cabo)</span>
+              </button>
+            )}
+            {bluetoothSupported && !bluetoothBlocked && (
+              <button
+                type="button"
+                disabled={isConnecting || disabled}
+                onClick={() => handleConnect('bluetooth')}
+                className={`min-h-[42px] px-3 rounded-xl disabled:opacity-60 font-semibold text-xs flex items-center justify-center gap-1.5 transition-colors ${
+                  serialSupported && !serialBlocked
+                    ? 'bg-[#1A1A20] hover:bg-[#24242C] border border-[#26262E] text-white'
+                    : 'bg-[#D4AF37] hover:bg-[#E5C158] text-black'
+                }`}
+              >
+                {isConnecting && snapshot.connectionType === 'bluetooth' ? (
+                  <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                ) : (
+                  <Bluetooth
+                    className={`w-4 h-4 shrink-0 ${
+                      serialSupported && !serialBlocked ? 'text-[#D4AF37]' : ''
+                    }`}
+                  />
+                )}
+                <span className="truncate">Bluetooth (opcional)</span>
+              </button>
+            )}
+          </div>
+          {serialSupported && !serialBlocked && (
+            <p className="text-[11px] text-zinc-500 leading-snug">
+              Plugue a B21S no cabo USB e clique em <strong>Conectar USB (cabo)</strong> para
+              imprimir no Chrome ou Edge.
+            </p>
           )}
         </div>
       )}

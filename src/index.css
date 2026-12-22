@@ -132,5 +132,30 @@
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
   }
+
+  #niimbot-batch-print-area {
+    display: block !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  #niimbot-batch-print-area .niimbot-batch-page {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    box-sizing: border-box !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    overflow: hidden !important;
+    page-break-after: always !important;
+    break-after: page !important;
+  }
+
+  #niimbot-batch-print-area .niimbot-batch-page:last-child {
+    page-break-after: auto !important;
+    break-after: auto !important;
+  }
 }
 

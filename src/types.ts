@@ -269,6 +269,11 @@ export interface RepairOrder {
   warrantyDays?: number;
   estimatedReadyLabel?: string;
   timeline: RepairTimelineEntry[];
+  entryChecklist?: RepairChecklist;
+  exitChecklist?: RepairChecklist;
+  entryChecklistNote?: string;
+  exitChecklistNote?: string;
+  shareChecklist?: boolean;
   createdBy: string;
   createdByName: string;
   createdAt?: Timestamp | null;
@@ -294,10 +299,45 @@ export interface RepairTrackingPublic {
   storePhone?: string;
   storeAddress?: string;
   timeline: RepairTimelineEntry[];
+  entryChecklist?: RepairChecklist;
+  exitChecklist?: RepairChecklist;
+  entryChecklistNote?: string;
+  exitChecklistNote?: string;
   createdAt?: Timestamp | null;
   updatedAt?: Timestamp | null;
   readyAt?: Timestamp | null;
   deliveredAt?: Timestamp | null;
+}
+
+export type RepairPhotoStage = 'entrada' | 'bancada' | 'entrega';
+
+export type RepairChecklistState = 'ok' | 'defeito' | 'na';
+
+export type RepairChecklistKey =
+  | 'tela'
+  | 'faceId'
+  | 'cameraTraseira'
+  | 'cameraFrontal'
+  | 'microfone'
+  | 'altoFalante'
+  | 'carregamento'
+  | 'bateria'
+  | 'botoes'
+  | 'wifiBt'
+  | 'sinalChip'
+  | 'carcaca';
+
+export type RepairChecklist = Partial<Record<RepairChecklistKey, RepairChecklistState>>;
+
+export interface RepairPhoto {
+  id: string;
+  stage: RepairPhotoStage;
+  caption?: string;
+  dataUrl: string;
+  visibleToCustomer: boolean;
+  takenBy: string;
+  takenByName: string;
+  createdAt?: Timestamp | null;
 }
 
 export type LabelStyleId = 'boutique' | 'vitrine' | 'ficha' | 'minimal';
@@ -342,6 +382,10 @@ export const SCHEMA_LIMITS = {
   REPAIR_NOTES_MAX: 400,
   REPAIR_READY_LABEL_MAX: 60,
   REPAIR_TIMELINE_MAX: 10,
+  REPAIR_CHECKLIST_NOTE_MAX: 200,
+  REPAIR_PHOTO_MAX_COUNT: 6,
+  REPAIR_PHOTO_CAPTION_MAX: 120,
+  REPAIR_PHOTO_DATA_URL_MAX: 220000,
   STORAGE_OPTIONS: [64, 128, 256, 512, 1024] as const,
 };
 

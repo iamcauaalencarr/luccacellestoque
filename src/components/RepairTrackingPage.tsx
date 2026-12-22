@@ -1,18 +1,24 @@
 import React, { useEffect, useState } from 'react';
 import {
+  Camera,
+  Check,
   CheckCircle2,
+  ClipboardCheck,
   Clock,
   MapPin,
   MessageCircle,
+  Minus,
   PackageCheck,
   ShieldCheck,
   Smartphone,
   Wrench,
+  X,
   XCircle,
+  ZoomIn,
 } from 'lucide-react';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { db } from '../firebase';
-import type { RepairStatus, RepairTrackingPublic } from '../types';
+import type { RepairPhotoStage, RepairStatus, RepairTrackingPublic } from '../types';
 import {
   buildWhatsAppUrl,
   formatBRL,
@@ -20,6 +26,15 @@ import {
   REPAIR_STATUS_DESCRIPTIONS,
   REPAIR_STATUS_LABELS,
 } from '../utils/formatters';
+import {
+  REPAIR_PHOTO_STAGE_LABELS,
+  subscribePublicRepairPhotos,
+} from '../services/repairPhotoService';
+import {
+  CHECKLIST_STATE_FULL_LABELS,
+  countChecklistStats,
+  REPAIR_CHECKLIST_ITEMS,
+} from '../utils/repairChecklist';
 import { RepairStatusBadge } from './RepairStatusBadge';
 
 const TRACKING_STEPS: { status: RepairStatus; label: string }[] = [
@@ -88,6 +103,14 @@ interface RepairTrackingPageProps {
  */
 export function RepairTrackingPage({ trackingToken }: RepairTrackingPageProps) {
   const [data, setData] = useState<RepairTrackingPublic | null>(null);
+  const [photos, setPhotos] = useState<
+    Array<{ id: string; stage: RepairPhotoStage; caption?: string; dataUrl: string }>
+  >([]);
+  const [lightboxPhoto, setLightboxPhoto] = useState<{
+    stage: RepairPhotoStage;
+    caption?: string;
+    dataUrl: string;
+  } | null>(null);
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
   const [loadError, setLoadError] = useState(false);
@@ -132,7 +155,14 @@ export function RepairTrackingPage({ trackingToken }: RepairTrackingPageProps) {
       }
     );
 
-    return () => unsub();
+    const unsubPhotos = subscribePublicRepairPhotos(trackingToken, (list) => {
+      setPhotos(list);
+    });
+
+    return () => {
+      unsub();
+      unsubPhotos();
+    };
   }, [trackingToken, isTokenSyntaxValid]);
 
   if (loading) {
@@ -399,6 +429,127 @@ export function RepairTrackingPage({ trackingToken }: RepairTrackingPageProps) {
           </div>
         </section>
 
+        {/* Public Condition Photos (only photos explicitly shared by staff) */}
+        {photos.length > 0 && (
+          <section className="rounded-2xl bg-[#121216] border border-[#26262E] p-5 space-y-3">
+            <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-400 flex items-center gap-1.5">
+              <Camera className="w-3.5 h-3.5 text-[#D4AF37]" />
+              <span>Fotos do aparelho</span>
+            </h2>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+              {photos.map((photo) => (
+                <button
+                  key={photo.id}
+                  type="button"
+                  onClick={() => setLightboxPhoto(photo)}
+                  className="rounded-xl bg-[#0D0D11] border border-[#26262E] overflow-hidden text-left group"
+                >
+                  <div className="relative aspect-[4/3] w-full bg-black overflow-hidden">
+                    <img
+                      src={photo.dataUrl}
+                      alt={photo.caption || `Foto ${REPAIR_PHOTO_STAGE_LABELS[photo.stage]}`}
+                      className="w-full h-full object-cover"
+                    />
+                    <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded-md bg-black/75 text-[10px] font-semibold text-white">
+                      {REPAIR_PHOTO_STAGE_LABELS[photo.stage]}
+                    </span>
+                    <span className="absolute bottom-1.5 right-1.5 w-6 h-6 rounded-md bg-black/65 text-white flex items-center justify-center opacity-80 group-hover:opacity-100">
+                      <ZoomIn className="w-3.5 h-3.5" />
+                    </span>
+                  </div>
+                  {photo.caption && (
+                    <p className="px-2 py-1.5 text-[11px] text-zinc-300 line-clamp-2 leading-tight">
+                      {photo.caption}
+                    </p>
+                  )}
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* Public Checklist (only when staff explicitly marked shareChecklist) */}
+        {(countChecklistStats(data.entryChecklist).checked > 0 ||
+          countChecklistStats(data.exitChecklist).checked > 0) && (
+          <section className="rounded-2xl bg-[#121216] border border-[#26262E] p-5 space-y-4">
+            <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-400 flex items-center gap-1.5">
+              <ClipboardCheck className="w-3.5 h-3.5 text-[#D4AF37]" />
+              <span>Checklist do aparelho</span>
+            </h2>
+
+            {(
+              [
+                {
+                  key: 'entrada',
+                  title: 'Entrada',
+                  map: data.entryChecklist,
+                  note: data.entryChecklistNote,
+                },
+                {
+                  key: 'entrega',
+                  title: 'Entrega',
+                  map: data.exitChecklist,
+                  note: data.exitChecklistNote,
+                },
+              ] as const
+            )
+              .filter((block) => countChecklistStats(block.map).checked > 0)
+              .map((block) => (
+                <div key={block.key} className="space-y-2">
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-[#D4AF37]">
+                    {block.title}
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                    {REPAIR_CHECKLIST_ITEMS.map((item) => {
+                      const state = block.map?.[item.key];
+                      if (!state) return null;
+                      return (
+                        <div
+                          key={`${block.key}-${item.key}`}
+                          className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#0D0D11] border border-[#202028]"
+                        >
+                          <span className="text-xs text-zinc-200 truncate">{item.shortLabel}</span>
+                          <span
+                            title={CHECKLIST_STATE_FULL_LABELS[state]}
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold shrink-0 ${
+                              state === 'ok'
+                                ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
+                                : state === 'defeito'
+                                  ? 'bg-red-500/15 text-red-300 border border-red-500/30'
+                                  : 'bg-zinc-700/40 text-zinc-300 border border-zinc-600/40'
+                            }`}
+                          >
+                            {state === 'ok' ? (
+                              <>
+                                <Check className="w-3 h-3" />
+                                <span>OK</span>
+                              </>
+                            ) : state === 'defeito' ? (
+                              <>
+                                <X className="w-3 h-3" />
+                                <span>Defeito</span>
+                              </>
+                            ) : (
+                              <>
+                                <Minus className="w-3 h-3" />
+                                <span>N/T</span>
+                              </>
+                            )}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                  {block.note && (
+                    <p className="text-xs text-zinc-400 bg-[#0D0D11] border border-[#202028] rounded-xl px-3 py-2 leading-relaxed">
+                      {block.note}
+                    </p>
+                  )}
+                </div>
+              ))}
+          </section>
+        )}
+
         {/* Timeline */}
         {timelineItems.length > 0 && (
           <section className="rounded-2xl bg-[#121216] border border-[#26262E] p-5 space-y-4">
@@ -456,6 +607,36 @@ export function RepairTrackingPage({ trackingToken }: RepairTrackingPageProps) {
           Esta página é exclusiva para acompanhamento do seu reparo • Atualizada em tempo real
         </p>
       </footer>
+
+      {lightboxPhoto && (
+        <div
+          className="fixed inset-0 z-50 bg-black/92 backdrop-blur-sm flex flex-col items-center justify-center p-4 gap-3"
+          onClick={() => setLightboxPhoto(null)}
+        >
+          <button
+            type="button"
+            onClick={() => setLightboxPhoto(null)}
+            aria-label="Fechar visualização"
+            className="absolute top-4 right-4 w-11 h-11 rounded-full bg-[#1A1A20] border border-[#26262E] text-white flex items-center justify-center"
+          >
+            <X className="w-5 h-5" />
+          </button>
+          <img
+            src={lightboxPhoto.dataUrl}
+            alt={lightboxPhoto.caption || 'Foto do aparelho'}
+            onClick={(e) => e.stopPropagation()}
+            className="max-w-full max-h-[78dvh] rounded-2xl object-contain border border-[#26262E]"
+          />
+          <div className="text-center space-y-0.5 max-w-md" onClick={(e) => e.stopPropagation()}>
+            <p className="text-xs font-semibold uppercase tracking-wider text-[#D4AF37]">
+              {REPAIR_PHOTO_STAGE_LABELS[lightboxPhoto.stage]}
+            </p>
+            {lightboxPhoto.caption && (
+              <p className="text-sm text-zinc-200">{lightboxPhoto.caption}</p>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

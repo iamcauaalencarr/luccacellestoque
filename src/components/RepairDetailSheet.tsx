@@ -36,6 +36,8 @@ import {
   REPAIR_STATUS_SHORT_LABELS,
 } from '../utils/formatters';
 import { RepairStatusBadge, REPAIR_STATUS_STYLES } from './RepairStatusBadge';
+import { RepairPhotosSection } from './RepairPhotosSection';
+import { RepairChecklistSection } from './RepairChecklistSection';
 
 interface RepairDetailSheetProps {
   repair: RepairOrder | null;
@@ -368,6 +370,42 @@ export function RepairDetailSheet({
               <span>Aberta em {formatTimestamp(repair.createdAt)}</span>
             </div>
           </div>
+
+          {/* Inspection Checklist (Entrada / Entrega) */}
+          <RepairChecklistSection
+            mode="live"
+            repair={repair}
+            actor={{
+              uid: profile.uid,
+              displayName: profile.displayName,
+              role: profile.role,
+            }}
+            defaultTab={
+              repair.status === 'entregue' || repair.status === 'pronto'
+                ? 'entrega'
+                : 'entrada'
+            }
+            onNotify={onNotify}
+          />
+
+          {/* Condition Photos */}
+          <RepairPhotosSection
+            mode="live"
+            repair={repair}
+            actor={{
+              uid: profile.uid,
+              displayName: profile.displayName,
+              role: profile.role,
+            }}
+            defaultStage={
+              repair.status === 'entregue' || repair.status === 'pronto'
+                ? 'entrega'
+                : repair.status === 'recebido'
+                  ? 'entrada'
+                  : 'bancada'
+            }
+            onNotify={onNotify}
+          />
 
           {/* History */}
           {timelineItems.length > 0 && (

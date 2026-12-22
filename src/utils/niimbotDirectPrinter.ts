@@ -165,6 +165,39 @@ function isFeatureAllowedByPolicy(feature: string): boolean {
   }
 }
 
+export type NiimbotEnvironmentReason = 'supported' | 'ios' | 'iframe_blocked' | 'unsupported';
+
+export function isIosDevice(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  const platform = navigator.platform || '';
+  const maxTouchPoints = navigator.maxTouchPoints || 0;
+  return /iPhone|iPad|iPod/i.test(ua) || (platform === 'MacIntel' && maxTouchPoints > 1);
+}
+
+export function isInsideIframe(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.self !== window.top;
+  } catch {
+    return true;
+  }
+}
+
+export function getNiimbotEnvironmentReason(): NiimbotEnvironmentReason {
+  if (isIosDevice()) return 'ios';
+  const bt = isWebBluetoothSupported();
+  const serial = isWebSerialSupported();
+  const btBlocked = isBluetoothBlockedByPolicy();
+  const serialBlocked = isSerialBlockedByPolicy();
+
+  if (!bt && !serial) return 'unsupported';
+  if ((bt && btBlocked && (!serial || serialBlocked)) || (serial && serialBlocked && (!bt || btBlocked))) {
+    return 'iframe_blocked';
+  }
+  return 'supported';
+}
+
 export function isBluetoothBlockedByPolicy(): boolean {
   return isWebBluetoothSupported() && !isFeatureAllowedByPolicy('bluetooth');
 }
@@ -186,11 +219,17 @@ export function formatNiimbotError(err: unknown): string {
   if (lower.includes('permissions policy') || lower.includes('disallowed by permissions')) {
     return 'O Bluetooth/USB está bloqueado dentro desta janela de prévia. Abra o site diretamente em uma nova aba do Chrome ou Edge para imprimir na B21S.';
   }
+  if (name === 'SecurityError' || lower.includes('not allowed') || lower.includes('permission denied')) {
+    return 'Permissão de Bluetooth negada. No Mac, libere o Chrome em Ajustes do Sistema → Privacidade e Segurança → Bluetooth, ou conecte a B21S pelo cabo USB.';
+  }
   if (name === 'NotFoundError' || lower.includes('user cancelled') || lower.includes('no port selected')) {
     return 'Seleção da impressora cancelada.';
   }
   if (lower.includes('not supported') || lower.includes('bluetooth is not available')) {
-    return 'Seu navegador não suporta conexão direta Bluetooth. Use Google Chrome ou Edge em HTTPS.';
+    if (isIosDevice()) {
+      return 'No iPhone/iPad a Apple bloqueia Bluetooth em todos os navegadores. Use Imprimir / PDF em lote ou abra no computador (Chrome/Edge).';
+    }
+    return 'Seu navegador não suporta conexão direta Bluetooth. Use Google Chrome ou Edge em HTTPS, ou use Imprimir / PDF em lote.';
   }
   if (lower.includes('gatt') && lower.includes('disconnect')) {
     return 'Conexão Bluetooth perdida. Aproxime a B21S e tente conectar novamente.';
