@@ -9,6 +9,7 @@ import {
 import { useAuth } from '../contexts/AuthContext';
 import {
   createRepairOrder,
+  formatRepairActionError,
   updateRepairOrder,
   type RepairFormInput,
 } from '../services/repairService';
@@ -202,8 +203,10 @@ export function RepairFormSheet({
     setSaving(true);
     try {
       if (editingRepair) {
-        await updateRepairOrder(editingRepair, payload, settings, actor);
-        onUpdated(`OS ${editingRepair.orderCode} atualizada com sucesso.`);
+        const result = await updateRepairOrder(editingRepair, payload, settings, actor);
+        onUpdated(
+          result.warning || `OS ${editingRepair.orderCode} atualizada com sucesso.`
+        );
       } else {
         const created = await createRepairOrder(payload, settings, actor);
         if (pendingPhotos.length > 0) {
@@ -227,11 +230,14 @@ export function RepairFormSheet({
         onCreated(created);
       }
       onClose();
-    } catch {
+    } catch (error) {
       onError(
-        editingRepair
-          ? 'Não foi possível atualizar a ordem de serviço.'
-          : 'Não foi possível criar a ordem de serviço. Verifique se as regras do Firestore foram publicadas.'
+        formatRepairActionError(
+          error,
+          editingRepair
+            ? 'Não foi possível atualizar a ordem de serviço.'
+            : 'Não foi possível criar a ordem de serviço. Verifique se as regras do Firestore foram publicadas.'
+        )
       );
     } finally {
       setSaving(false);

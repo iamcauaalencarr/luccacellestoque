@@ -357,7 +357,7 @@ export async function updateRepairOrder(
   input: RepairFormInput,
   settings: StoreSettings,
   actor: ActorContext
-): Promise<void> {
+): Promise<{ warning?: string }> {
   const customerName = clampString(formatTitleName(input.customerName), SCHEMA_LIMITS.CUSTOMER_MAX);
   const customerPhone = formatPhoneBR(input.customerPhone);
   const deviceModel = clampString(formatDeviceModelName(input.deviceModel), SCHEMA_LIMITS.MODEL_MAX);
@@ -400,9 +400,11 @@ export async function updateRepairOrder(
     : existing.timeline;
 
   const repairRef = doc(db, 'repairs', existing.id);
-  const trackingRef = doc(db, 'repairTracking', existing.trackingToken);
+  const hasValidToken = isValidTrackingTokenSyntax(existing.trackingToken);
+  const trackingRef = hasValidToken
+    ? doc(db, 'repairTracking', existing.trackingToken)
+    : null;
   const auditRef = doc(collection(db, 'auditLogs'));
-  const batch = writeBatch(db);
 
   const repairUpdate: Record<string, unknown> = {
     customerName,
@@ -508,25 +510,86 @@ export async function updateRepairOrder(
     trackingUpdate.deliveredAt = serverTimestamp();
   }
 
-  batch.update(repairRef, repairUpdate);
-  batch.update(trackingRef, trackingUpdate);
-  batch.set(
-    auditRef,
-    buildAuditPayload(
-      actor,
-      'UPDATE_REPAIR',
-      existing.id,
-      statusChanged
-        ? `Atualizou ${existing.orderCode} (${deviceModel}) para ${REPAIR_STATUS_LABELS[status]}`
-        : `Editou ${existing.orderCode} (${deviceModel})`
-    )
-  );
-
+  // Step 1: Update primary repair order document
   try {
-    await batch.commit();
+    await updateDoc(repairRef, repairUpdate);
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `repairs/${existing.id}`);
   }
+
+  const warnings: string[] = [];
+
+  // Step 2: Sync public customer tracking projection
+  if (trackingRef) {
+    try {
+      let trackingExists = true;
+      try {
+        const snap = await getDoc(trackingRef);
+        trackingExists = snap.exists();
+      } catch {
+        trackingExists = true;
+      }
+
+      if (trackingExists) {
+        await updateDoc(trackingRef, trackingUpdate);
+      } else {
+        const safeOrderCode = clampString(
+          existing.orderCode || 'OS-000',
+          SCHEMA_LIMITS.REPAIR_ORDER_CODE_MAX
+        );
+        await setDoc(trackingRef, {
+          orderCode: safeOrderCode.length >= 3 ? safeOrderCode : 'OS-000',
+          customerFirstName: getFirstName(customerName),
+          deviceModel,
+          ...(deviceStorageGb ? { deviceStorageGb } : {}),
+          ...(deviceColor.length >= 2 ? { deviceColor } : {}),
+          problemSummary: problemDescription,
+          ...(publicNotes ? { publicNotes } : {}),
+          status,
+          ...(estimatedPrice !== undefined ? { estimatedPrice } : {}),
+          ...(finalPrice !== undefined ? { finalPrice } : {}),
+          ...(warrantyDays !== undefined ? { warrantyDays } : {}),
+          ...(estimatedReadyLabel ? { estimatedReadyLabel } : {}),
+          storeName,
+          ...(storePhone ? { storePhone } : {}),
+          ...(storeAddress ? { storeAddress } : {}),
+          timeline,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+          ...(status === 'pronto' ? { readyAt: serverTimestamp() } : {}),
+          ...(status === 'entregue' ? { deliveredAt: serverTimestamp() } : {}),
+        });
+      }
+    } catch (error) {
+      console.warn('[Firestore Error - repairTracking sync on edit]:', error);
+      warnings.push('link público (repairTracking)');
+    }
+  }
+
+  // Step 3: Append audit log entry
+  try {
+    await setDoc(
+      auditRef,
+      buildAuditPayload(
+        actor,
+        'UPDATE_REPAIR',
+        existing.id,
+        statusChanged
+          ? `Atualizou ${existing.orderCode} (${deviceModel}) para ${REPAIR_STATUS_LABELS[status]}`
+          : `Editou ${existing.orderCode} (${deviceModel})`
+      )
+    );
+  } catch (error) {
+    console.warn('[Firestore Error - auditLogs update]:', error);
+    warnings.push('auditoria (auditLogs)');
+  }
+
+  if (warnings.length > 0) {
+    return {
+      warning: `OS salva, mas não foi possível atualizar: ${warnings.join(' e ')}.`,
+    };
+  }
+  return {};
 }
 
 export async function updateRepairStatus(

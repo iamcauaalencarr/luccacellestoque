@@ -702,10 +702,10 @@ service cloud.firestore {
         && existsAfter(/databases/$(database)/documents/repairTracking/$(incoming().trackingToken));
       allow update: if isValidId(repairId)
         && isActiveStaff()
-        && incoming().createdBy == existing().createdBy
-        && incoming().createdAt == existing().createdAt
-        && incoming().trackingToken == existing().trackingToken
-        && incoming().orderCode == existing().orderCode
+        && (!('createdBy' in existing()) || incoming().createdBy == existing().createdBy)
+        && (!('createdAt' in existing()) || incoming().createdAt == existing().createdAt)
+        && (!('trackingToken' in existing()) || incoming().trackingToken == existing().trackingToken)
+        && (!('orderCode' in existing()) || incoming().orderCode == existing().orderCode)
         && incoming().updatedAt == request.time
         && (
           isValidRepairOrder(incoming())
@@ -724,6 +724,37 @@ service cloud.firestore {
             && (!('entryChecklistNote' in incoming()) || (incoming().entryChecklistNote is string && incoming().entryChecklistNote.size() <= 200))
             && (!('exitChecklistNote' in incoming()) || (incoming().exitChecklistNote is string && incoming().exitChecklistNote.size() <= 200))
             && (!('shareChecklist' in incoming()) || incoming().shareChecklist is bool)
+          )
+          || (
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'customerName', 'customerPhone', 'deviceModel', 'deviceStorageGb', 'deviceColor',
+              'imei', 'problemDescription', 'publicNotes', 'internalNotes', 'status',
+              'estimatedPrice', 'finalPrice', 'warrantyDays', 'estimatedReadyLabel',
+              'timeline', 'entryChecklist', 'exitChecklist', 'entryChecklistNote',
+              'exitChecklistNote', 'shareChecklist', 'readyAt', 'deliveredAt', 'updatedAt'
+            ])
+            && (!('customerName' in incoming()) || (incoming().customerName is string && incoming().customerName.size() >= 2 && incoming().customerName.size() <= 80))
+            && (!('customerPhone' in incoming()) || (incoming().customerPhone is string && incoming().customerPhone.size() >= 8 && incoming().customerPhone.size() <= 30))
+            && (!('deviceModel' in incoming()) || (incoming().deviceModel is string && incoming().deviceModel.size() >= 2 && incoming().deviceModel.size() <= 80))
+            && (!('deviceStorageGb' in incoming()) || (incoming().deviceStorageGb is int && incoming().deviceStorageGb >= 16 && incoming().deviceStorageGb <= 4096))
+            && (!('deviceColor' in incoming()) || (incoming().deviceColor is string && incoming().deviceColor.size() >= 2 && incoming().deviceColor.size() <= 40))
+            && (!('imei' in incoming()) || (incoming().imei is string && incoming().imei.size() <= 32))
+            && (!('problemDescription' in incoming()) || (incoming().problemDescription is string && incoming().problemDescription.size() >= 3 && incoming().problemDescription.size() <= 400))
+            && (!('publicNotes' in incoming()) || (incoming().publicNotes is string && incoming().publicNotes.size() <= 400))
+            && (!('internalNotes' in incoming()) || (incoming().internalNotes is string && incoming().internalNotes.size() <= 400))
+            && (!('status' in incoming()) || isValidRepairStatus(incoming().status))
+            && (!('estimatedPrice' in incoming()) || ((incoming().estimatedPrice is int || incoming().estimatedPrice is float) && incoming().estimatedPrice >= 0 && incoming().estimatedPrice <= 500000))
+            && (!('finalPrice' in incoming()) || ((incoming().finalPrice is int || incoming().finalPrice is float) && incoming().finalPrice >= 0 && incoming().finalPrice <= 500000))
+            && (!('warrantyDays' in incoming()) || (incoming().warrantyDays is int && incoming().warrantyDays >= 0 && incoming().warrantyDays <= 1095))
+            && (!('estimatedReadyLabel' in incoming()) || (incoming().estimatedReadyLabel is string && incoming().estimatedReadyLabel.size() <= 60))
+            && (!('timeline' in incoming()) || isValidRepairTimeline(incoming().timeline))
+            && (!('entryChecklist' in incoming()) || isValidRepairChecklist(incoming().entryChecklist))
+            && (!('exitChecklist' in incoming()) || isValidRepairChecklist(incoming().exitChecklist))
+            && (!('entryChecklistNote' in incoming()) || (incoming().entryChecklistNote is string && incoming().entryChecklistNote.size() <= 200))
+            && (!('exitChecklistNote' in incoming()) || (incoming().exitChecklistNote is string && incoming().exitChecklistNote.size() <= 200))
+            && (!('shareChecklist' in incoming()) || incoming().shareChecklist is bool)
+            && (!('readyAt' in incoming()) || incoming().readyAt is timestamp)
+            && (!('deliveredAt' in incoming()) || incoming().deliveredAt is timestamp)
           )
         );
       allow delete: if isValidId(repairId) && isAdmin();
@@ -767,8 +798,8 @@ service cloud.firestore {
         && incoming().updatedAt == request.time;
       allow update: if isValidTrackingToken(trackingToken)
         && isActiveStaff()
-        && incoming().orderCode == existing().orderCode
-        && incoming().createdAt == existing().createdAt
+        && (!('orderCode' in existing()) || incoming().orderCode == existing().orderCode)
+        && (!('createdAt' in existing()) || incoming().createdAt == existing().createdAt)
         && incoming().updatedAt == request.time
         && (
           isValidRepairTracking(incoming())
