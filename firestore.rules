@@ -475,7 +475,7 @@ service cloud.firestore {
         && isValidId(data.actorId)
         && data.actorName is string && data.actorName.size() >= 2 && data.actorName.size() <= 80
         && data.actorRole in ['admin', 'vendedor']
-        && data.action in ['CREATE_DEVICE', 'UPDATE_DEVICE', 'DELETE_DEVICE', 'RESERVE_DEVICE', 'RELEASE_RESERVATION', 'REGISTER_SALE', 'CREATE_REPAIR', 'UPDATE_REPAIR', 'DELETE_REPAIR', 'REVOKE_REPAIR_LINK', 'ROTATE_REPAIR_LINK', 'CREATE_USER', 'UPDATE_USER_STATUS', 'UPDATE_SETTINGS']
+        && data.action in ['CREATE_DEVICE', 'UPDATE_DEVICE', 'DELETE_DEVICE', 'RESERVE_DEVICE', 'RELEASE_RESERVATION', 'REGISTER_SALE', 'CREATE_REPAIR', 'UPDATE_REPAIR', 'DELETE_REPAIR', 'REVOKE_REPAIR_LINK', 'ROTATE_REPAIR_LINK', 'CREATE_USER', 'UPDATE_USER_STATUS', 'DELETE_USER', 'UPDATE_SETTINGS']
         && isValidId(data.targetId)
         && data.summary is string && data.summary.size() >= 3 && data.summary.size() <= 240
         && data.createdAt is timestamp;
@@ -620,7 +620,10 @@ service cloud.firestore {
             && incoming().active == existing().active
             && incoming().diff(existing()).affectedKeys().hasOnly(['username', 'displayName', 'usernameConfirmed', 'updatedAt']))
         );
-      allow delete: if false;
+      allow delete: if isValidId(userId)
+        && isAdmin()
+        && request.auth.uid != userId
+        && (!('email' in resource.data) || resource.data.email.lower() != 'iamkauanalencar@gmail.com');
     }
 
     // 2. Non-PII Staff Directory
@@ -649,7 +652,12 @@ service cloud.firestore {
             && incoming().active == existing().active
             && incoming().diff(existing()).affectedKeys().hasOnly(['username', 'displayName', 'updatedAt']))
         );
-      allow delete: if false;
+      allow delete: if isValidId(userId)
+        && isAdmin()
+        && request.auth.uid != userId
+        && (!exists(/databases/$(database)/documents/users/$(userId))
+          || !('email' in get(/databases/$(database)/documents/users/$(userId)).data)
+          || get(/databases/$(database)/documents/users/$(userId)).data.email.lower() != 'iamkauanalencar@gmail.com');
     }
 
     // 3. Smartphone Inventory (Lacrados e Seminovos)

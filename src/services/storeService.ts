@@ -826,6 +826,37 @@ export async function updateStaffAccess(
   }
 }
 
+export async function deleteStaffUser(
+  member: StaffDirectoryMember | UserAccount,
+  admin: ActorContext
+): Promise<void> {
+  if (member.uid === admin.uid) {
+    throw new Error('Você não pode excluir o seu próprio usuário.');
+  }
+  const userRef = doc(db, 'users', member.uid);
+  const directoryRef = doc(db, 'staffDirectory', member.uid);
+  const auditRef = doc(collection(db, 'auditLogs'));
+  const batch = writeBatch(db);
+
+  batch.delete(userRef);
+  batch.delete(directoryRef);
+  batch.set(
+    auditRef,
+    buildAuditPayload(
+      admin,
+      'DELETE_USER',
+      member.uid,
+      `Excluiu usuário ${clampString(formatTitleName(member.displayName), SCHEMA_LIMITS.DISPLAY_NAME_MAX)} (@${member.username}) — acesso revogado`
+    )
+  );
+
+  try {
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `users/${member.uid}`);
+  }
+}
+
 export interface UpdateOwnProfileInput {
   displayName: string;
   username?: string;

@@ -234,6 +234,7 @@ export type AuditAction =
   | 'ROTATE_REPAIR_LINK'
   | 'CREATE_USER'
   | 'UPDATE_USER_STATUS'
+  | 'DELETE_USER'
   | 'UPDATE_SETTINGS';
 
 export type RepairStatus =

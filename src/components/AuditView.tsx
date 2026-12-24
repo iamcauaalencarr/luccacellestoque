@@ -38,7 +38,7 @@ export function AuditView({ logs, loading }: AuditViewProps) {
       }
       if (
         group === 'sistema' &&
-        !['CREATE_USER', 'UPDATE_USER_STATUS', 'UPDATE_SETTINGS'].includes(log.action)
+        !['CREATE_USER', 'UPDATE_USER_STATUS', 'DELETE_USER', 'UPDATE_SETTINGS'].includes(log.action)
       ) {
         return false;
       }
@@ -139,7 +139,9 @@ export function AuditView({ logs, loading }: AuditViewProps) {
                         ? 'text-[#D4AF37]'
                         : log.action === 'DELETE_DEVICE' || log.action === 'UPDATE_USER_STATUS'
                           ? 'text-amber-300'
-                          : 'text-white'
+                          : log.action === 'DELETE_USER'
+                            ? 'text-red-300'
+                            : 'text-white'
                     }`}
                   >
                     {AUDIT_ACTION_LABELS[log.action]}

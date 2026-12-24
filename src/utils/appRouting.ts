@@ -15,25 +15,6 @@ export interface AppRoutingConfig {
 const REPAIR_PATH_PATTERN = /^\/reparo\/([^/]+)\/?$/;
 const STAFF_PATH_PATTERN = /^\/painel(?:\/.*)?$/;
 
-function readViteEnv(key: string): string {
-  try {
-    const meta = import.meta as ImportMeta & { env?: Record<string, string | boolean | undefined> };
-    const value = meta.env?.[key];
-    return typeof value === 'string' ? value.trim() : '';
-  } catch {
-    return '';
-  }
-}
-
-function isViteDevMode(): boolean {
-  try {
-    const meta = import.meta as ImportMeta & { env?: { DEV?: boolean } };
-    return Boolean(meta.env?.DEV);
-  } catch {
-    return false;
-  }
-}
-
 export function parseAppMode(rawMode: string | undefined): AppMode {
   const normalized = (rawMode || '').trim().toLowerCase();
   if (normalized === 'customer' || normalized === 'staff' || normalized === 'combined') {
@@ -43,13 +24,25 @@ export function parseAppMode(rawMode: string | undefined): AppMode {
 }
 
 export function getAppRoutingConfig(): AppRoutingConfig {
-  const rawMode = readViteEnv('VITE_APP_MODE');
+  // IMPORTANT: Access import.meta.env.<KEY> literally so Vite statically replaces values at build time.
+  const rawMode =
+    import.meta.env && typeof import.meta.env.VITE_APP_MODE === 'string'
+      ? import.meta.env.VITE_APP_MODE.trim()
+      : '';
+  const isDev = Boolean(
+    import.meta.env && import.meta.env.DEV && import.meta.env.MODE === 'development'
+  );
   // In local/preview dev without an explicit mode, open the panel at `/` while keeping
   // broken `/reparo/...` links on the neutral page and valid tracking links working.
   // Production builds without VITE_APP_MODE remain strictly in `combined` mode.
-  const mode = rawMode ? parseAppMode(rawMode) : isViteDevMode() ? 'staff' : 'combined';
-  const allowLegacyRaw = readViteEnv('VITE_ALLOW_LEGACY_REPAIR_ROUTE_ON_STAFF').toLowerCase();
-  const allowLegacyRepairRouteOnStaff = allowLegacyRaw !== 'false' && allowLegacyRaw !== '0';
+  const mode = rawMode ? parseAppMode(rawMode) : isDev ? 'staff' : 'combined';
+
+  const rawLegacy =
+    import.meta.env && typeof import.meta.env.VITE_ALLOW_LEGACY_REPAIR_ROUTE_ON_STAFF === 'string'
+      ? import.meta.env.VITE_ALLOW_LEGACY_REPAIR_ROUTE_ON_STAFF.trim().toLowerCase()
+      : '';
+  const allowLegacyRepairRouteOnStaff = rawLegacy !== 'false' && rawLegacy !== '0';
+
   return { mode, allowLegacyRepairRouteOnStaff };
 }
 

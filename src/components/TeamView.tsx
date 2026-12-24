@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { Eye, EyeOff, Lock, ShieldAlert, UserCheck, UserPlus, UserX, X } from 'lucide-react';
+import { Eye, EyeOff, Lock, ShieldAlert, Trash2, UserCheck, UserPlus, UserX, X } from 'lucide-react';
 import { SCHEMA_LIMITS, type StaffDirectoryMember, type UserRole } from '../types';
-import { createStaffUser, updateStaffAccess } from '../services/storeService';
+import { createStaffUser, deleteStaffUser, updateStaffAccess } from '../services/storeService';
 import { useAuth } from '../contexts/AuthContext';
+import { BOOTSTRAPPED_ADMIN_EMAIL } from '../firebase';
 import { formatShortDate, formatTitleName } from '../utils/formatters';
 
 interface TeamViewProps {
@@ -21,16 +22,21 @@ export function TeamView({ staff, loading, onNotify }: TeamViewProps) {
   const [role, setRole] = useState<UserRole>('vendedor');
   const [creating, setCreating] = useState(false);
   const [updatingUid, setUpdatingUid] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<StaffDirectoryMember | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const [authProviderNotice, setAuthProviderNotice] = useState(false);
 
   useEffect(() => {
-    if (!modalOpen) return;
+    if (!modalOpen && !deleteTarget) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !creating) setModalOpen(false);
+      if (e.key === 'Escape') {
+        if (modalOpen && !creating) setModalOpen(false);
+        if (deleteTarget && !deleting) setDeleteTarget(null);
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [modalOpen, creating]);
+  }, [modalOpen, creating, deleteTarget, deleting]);
 
   if (!profile || profile.role !== 'admin') return null;
 
@@ -141,6 +147,28 @@ export function TeamView({ staff, loading, onNotify }: TeamViewProps) {
     }
   };
 
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    try {
+      await deleteStaffUser(deleteTarget, {
+        uid: profile.uid,
+        displayName: profile.displayName,
+        role: profile.role,
+      });
+      onNotify(
+        'success',
+        `Usuário ${formatTitleName(deleteTarget.displayName)} removido. O acesso foi revogado imediatamente.`
+      );
+      setDeleteTarget(null);
+    } catch {
+      onNotify('error', 'Não foi possível excluir este usuário. Tente novamente.');
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const bootstrappedUsername = BOOTSTRAPPED_ADMIN_EMAIL.split('@')[0].toLowerCase();
   const activeCount = staff.filter((m) => m.active).length;
 
   return (
@@ -236,7 +264,7 @@ export function TeamView({ staff, loading, onNotify }: TeamViewProps) {
                 </div>
 
                 {!isSelf && (
-                  <div className="pt-3 border-t border-[#202028] grid grid-cols-2 sm:flex sm:items-center sm:justify-end gap-2">
+                  <div className="pt-3 border-t border-[#202028] flex flex-wrap items-center justify-end gap-2">
                     <button
                       type="button"
                       disabled={isBusy}
@@ -251,7 +279,7 @@ export function TeamView({ staff, loading, onNotify }: TeamViewProps) {
                       onClick={() => handleToggleActive(member)}
                       className={`min-h-[44px] px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap ${
                         member.active
-                          ? 'bg-red-950/50 hover:bg-red-900/60 text-red-300 border border-red-900/50'
+                          ? 'bg-amber-950/50 hover:bg-amber-900/60 text-amber-300 border border-amber-900/50'
                           : 'bg-emerald-950/50 hover:bg-emerald-900/60 text-emerald-300 border border-emerald-900/50'
                       }`}
                     >
@@ -267,6 +295,18 @@ export function TeamView({ staff, loading, onNotify }: TeamViewProps) {
                         </>
                       )}
                     </button>
+                    {member.username.toLowerCase() !== bootstrappedUsername && (
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => setDeleteTarget(member)}
+                        aria-label={`Excluir ${member.displayName}`}
+                        className="min-h-[44px] px-3 rounded-xl bg-red-950/50 hover:bg-red-900/60 text-red-300 border border-red-900/50 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        Excluir
+                      </button>
+                    )}
                   </div>
                 )}
               </div>
@@ -414,6 +454,72 @@ export function TeamView({ staff, loading, onNotify }: TeamViewProps) {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Confirmation Modal: Delete Staff User */}
+      {deleteTarget && (
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !deleting) setDeleteTarget(null);
+          }}
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="delete-user-title"
+        >
+          <div className="w-full sm:max-w-md bg-[#121216] border-t sm:border border-[#26262E] rounded-t-3xl sm:rounded-2xl overflow-hidden">
+            <div className="flex items-center justify-between px-4 sm:px-5 py-3.5 border-b border-[#26262E]">
+              <h2 id="delete-user-title" className="font-display text-lg font-bold text-white">
+                Excluir Usuário
+              </h2>
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => setDeleteTarget(null)}
+                aria-label="Fechar"
+                className="min-w-[44px] min-h-[44px] -mr-2 flex items-center justify-center text-zinc-400 hover:text-white rounded-xl"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="px-4 sm:px-5 py-4 space-y-3 text-sm text-zinc-300 leading-relaxed">
+              <p>
+                Tem certeza que deseja excluir{' '}
+                <strong className="text-white">{formatTitleName(deleteTarget.displayName)}</strong>{' '}
+                (<span className="font-mono-tabular text-zinc-400">@{deleteTarget.username}</span>)?
+              </p>
+              <p className="text-xs text-zinc-400">
+                O usuário perderá acesso ao painel imediatamente e sairá da lista da equipe.
+                Vendas, ordens de serviço e registros de auditoria anteriores serão preservados.
+              </p>
+              <p className="text-xs text-amber-200/90 bg-amber-950/35 border border-amber-800/50 rounded-xl px-3 py-2.5">
+                Para remover também o login/e-mail ou reutilizar o mesmo nome de usuário depois,
+                exclua a conta em <strong>Firebase Console → Authentication → Users</strong>.
+              </p>
+            </div>
+
+            <div className="px-4 sm:px-5 py-3.5 pb-safe border-t border-[#26262E] flex items-center gap-3">
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => setDeleteTarget(null)}
+                className="flex-1 min-h-[48px] px-4 rounded-xl bg-[#1A1A20] hover:bg-[#24242C] text-zinc-200 font-semibold text-sm transition-colors"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={handleConfirmDelete}
+                className="flex-[1.3] min-h-[48px] px-4 rounded-xl bg-red-600 hover:bg-red-500 disabled:opacity-60 text-white font-semibold text-sm inline-flex items-center justify-center gap-2 transition-colors"
+              >
+                <Trash2 className="w-4 h-4" />
+                {deleting ? 'Excluindo...' : 'Excluir Usuário'}
+              </button>
+            </div>
           </div>
         </div>
       )}

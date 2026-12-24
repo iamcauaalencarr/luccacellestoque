@@ -509,5 +509,6 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   ROTATE_REPAIR_LINK: 'Link de OS renovado/migrado',
   CREATE_USER: 'Usuário criado',
   UPDATE_USER_STATUS: 'Acesso alterado',
+  DELETE_USER: 'Usuário removido',
   UPDATE_SETTINGS: 'Configurações atualizadas',
 };

@@ -171,20 +171,13 @@ export function redactSensitivePath(path: string | null | undefined): string | n
     .replace(/(\/reparo\/)[^/]+/gi, '$1[redacted]');
 }
 
-/**
- * Reads an optional Vite env var safely across browser bundles and Node test runners.
- */
-function readViteEnv(key: string): string {
-  try {
-    const meta = import.meta as ImportMeta & { env?: Record<string, string | undefined> };
-    return (meta.env?.[key] || '').trim();
-  } catch {
-    return '';
-  }
-}
-
 export function getConfiguredCustomerOrigin(originOverride?: string): string {
-  const configured = (originOverride ?? readViteEnv('VITE_CUSTOMER_ORIGIN')).replace(/\/+$/g, '');
+  // IMPORTANT: Access import.meta.env.VITE_CUSTOMER_ORIGIN literally so Vite replaces it at build time.
+  const envOrigin =
+    import.meta.env && typeof import.meta.env.VITE_CUSTOMER_ORIGIN === 'string'
+      ? import.meta.env.VITE_CUSTOMER_ORIGIN.trim()
+      : '';
+  const configured = (originOverride ?? envOrigin).replace(/\/+$/g, '');
   if (configured && /^https?:\/\//i.test(configured)) {
     return configured;
   }

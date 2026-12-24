@@ -207,4 +207,9 @@ test('firestore.rules enforces least privilege, no unauthenticated internal read
   // New repairs must use v2 SHA-256 hash and forbid plaintext trackingToken
   assert.match(rules, /&& 'trackingTokenHash' in incoming\(\)\s*&& !\('trackingToken' in incoming\(\)\)\s*&& incoming\(\)\.trackingVersion == 2/);
   assert.match(rules, /isValidTrackingHash\(hash\)/);
+
+  // Staff deletion is strictly admin-only, cannot delete self, and protects bootstrapped admin
+  assert.match(rules, /match \/users\/\{userId\}[\s\S]*?allow delete: if isValidId\(userId\)\s*&& isAdmin\(\)\s*&& request\.auth\.uid != userId/);
+  assert.match(rules, /match \/staffDirectory\/\{userId\}[\s\S]*?allow delete: if isValidId\(userId\)\s*&& isAdmin\(\)\s*&& request\.auth\.uid != userId/);
+  assert.match(rules, /'DELETE_USER'/);
 });
