@@ -17,10 +17,20 @@ const STAFF_PATH_PATTERN = /^\/painel(?:\/.*)?$/;
 
 function readViteEnv(key: string): string {
   try {
-    const meta = import.meta as ImportMeta & { env?: Record<string, string | undefined> };
-    return (meta.env?.[key] || '').trim();
+    const meta = import.meta as ImportMeta & { env?: Record<string, string | boolean | undefined> };
+    const value = meta.env?.[key];
+    return typeof value === 'string' ? value.trim() : '';
   } catch {
     return '';
+  }
+}
+
+function isViteDevMode(): boolean {
+  try {
+    const meta = import.meta as ImportMeta & { env?: { DEV?: boolean } };
+    return Boolean(meta.env?.DEV);
+  } catch {
+    return false;
   }
 }
 
@@ -33,7 +43,11 @@ export function parseAppMode(rawMode: string | undefined): AppMode {
 }
 
 export function getAppRoutingConfig(): AppRoutingConfig {
-  const mode = parseAppMode(readViteEnv('VITE_APP_MODE'));
+  const rawMode = readViteEnv('VITE_APP_MODE');
+  // In local/preview dev without an explicit mode, open the panel at `/` while keeping
+  // broken `/reparo/...` links on the neutral page and valid tracking links working.
+  // Production builds without VITE_APP_MODE remain strictly in `combined` mode.
+  const mode = rawMode ? parseAppMode(rawMode) : isViteDevMode() ? 'staff' : 'combined';
   const allowLegacyRaw = readViteEnv('VITE_ALLOW_LEGACY_REPAIR_ROUTE_ON_STAFF').toLowerCase();
   const allowLegacyRepairRouteOnStaff = allowLegacyRaw !== 'false' && allowLegacyRaw !== '0';
   return { mode, allowLegacyRepairRouteOnStaff };
