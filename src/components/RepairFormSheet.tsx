@@ -12,6 +12,7 @@ import {
   createRepairOrder,
   formatRepairActionError,
   updateRepairOrder,
+  type CreatedRepairResult,
   type RepairFormInput,
 } from '../services/repairService';
 import {
@@ -41,7 +42,7 @@ interface RepairFormSheetProps {
   devices?: DeviceItem[];
   settings: StoreSettings;
   onClose: () => void;
-  onCreated: (created: { id: string; orderCode: string; trackingToken: string }) => void;
+  onCreated: (created: CreatedRepairResult) => void;
   onUpdated: (msg: string) => void;
   onError: (msg: string) => void;
 }
@@ -396,7 +397,7 @@ export function RepairFormSheet({
           for (const photo of pendingPhotos) {
             try {
               await addRepairPhoto(
-                { id: created.id, trackingToken: created.trackingToken },
+                { id: created.id, trackingTokenHash: created.trackingTokenHash },
                 {
                   stage: photo.stage,
                   caption: photo.caption,
@@ -727,6 +728,10 @@ export function RepairFormSheet({
               placeholder="Ex: Peça original testada, aguardando secagem da cola..."
               className="w-full px-3.5 py-3 rounded-xl bg-[#0D0D11] border border-[#26262E] text-white placeholder:text-zinc-500 text-sm focus:outline-none focus:border-[#D4AF37] resize-none"
             />
+            <p className="text-[11px] text-amber-300/80">
+              Privacidade: nunca digite CPF, telefone, e-mail ou senha do aparelho nos campos
+              visíveis ao cliente.
+            </p>
           </div>
 
           <div className="space-y-1.5">

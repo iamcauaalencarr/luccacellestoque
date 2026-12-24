@@ -1,6 +1,52 @@
-import React, { useState } from 'react';
-import { Eye, EyeOff, Lock, LogIn, ShieldCheck, Smartphone, User } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Eye, EyeOff, Lock, LogIn, ShieldCheck, User } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
+import { BrandLogo } from './BrandLogo';
+
+const LOCKOUT_STORAGE_KEY = 'luccacell_login_guard_v1';
+const LOCKOUT_THRESHOLD = 5;
+
+interface LoginGuardState {
+  failures: number;
+  lockedUntil: number;
+}
+
+function readLoginGuard(): LoginGuardState {
+  try {
+    const raw = sessionStorage.getItem(LOCKOUT_STORAGE_KEY);
+    if (!raw) return { failures: 0, lockedUntil: 0 };
+    const parsed = JSON.parse(raw) as Partial<LoginGuardState>;
+    const failures = typeof parsed.failures === 'number' && parsed.failures >= 0 ? parsed.failures : 0;
+    const lockedUntil =
+      typeof parsed.lockedUntil === 'number' && parsed.lockedUntil > 0 ? parsed.lockedUntil : 0;
+    return { failures, lockedUntil };
+  } catch {
+    return { failures: 0, lockedUntil: 0 };
+  }
+}
+
+function writeLoginGuard(state: LoginGuardState): void {
+  try {
+    sessionStorage.setItem(LOCKOUT_STORAGE_KEY, JSON.stringify(state));
+  } catch {
+    // Ignore storage errors (private mode / quota)
+  }
+}
+
+function clearLoginGuard(): void {
+  try {
+    sessionStorage.removeItem(LOCKOUT_STORAGE_KEY);
+  } catch {
+    // Ignore
+  }
+}
+
+function computeLockoutMs(failures: number): number {
+  if (failures < LOCKOUT_THRESHOLD) return 0;
+  const step = Math.min(failures - LOCKOUT_THRESHOLD, 3);
+  const seconds = Math.min(30 * Math.pow(2, step), 300);
+  return seconds * 1000;
+}
 
 function GoogleIcon({ className }: { className?: string }) {
   return (
@@ -34,10 +80,52 @@ export function LoginView() {
   const [submitting, setSubmitting] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [lockedUntil, setLockedUntil] = useState<number>(() => readLoginGuard().lockedUntil);
+  const [remainingSeconds, setRemainingSeconds] = useState<number>(() => {
+    const until = readLoginGuard().lockedUntil;
+    return until > Date.now() ? Math.ceil((until - Date.now()) / 1000) : 0;
+  });
+
+  useEffect(() => {
+    if (lockedUntil <= Date.now()) {
+      setRemainingSeconds(0);
+      return;
+    }
+    const tick = () => {
+      const diff = lockedUntil - Date.now();
+      if (diff <= 0) {
+        setRemainingSeconds(0);
+        setLockedUntil(0);
+      } else {
+        setRemainingSeconds(Math.ceil(diff / 1000));
+      }
+    };
+    tick();
+    const timer = window.setInterval(tick, 1000);
+    return () => window.clearInterval(timer);
+  }, [lockedUntil]);
+
+  const isLocked = remainingSeconds > 0;
+
+  const registerFailedAttempt = (extraCooldownMs = 0) => {
+    const prev = readLoginGuard();
+    const nextFailures = prev.failures + 1;
+    const computedMs = Math.max(computeLockoutMs(nextFailures), extraCooldownMs);
+    const nextLockedUntil = computedMs > 0 ? Date.now() + computedMs : 0;
+    writeLoginGuard({ failures: nextFailures, lockedUntil: nextLockedUntil });
+    if (nextLockedUntil > Date.now()) {
+      setLockedUntil(nextLockedUntil);
+      setRemainingSeconds(Math.ceil(computedMs / 1000));
+    }
+  };
 
   const handleCredentialsSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
+    if (isLocked) {
+      setErrorMsg(`Muitas tentativas. Aguarde ${remainingSeconds}s para tentar novamente.`);
+      return;
+    }
     if (!username.trim() || !password) {
       setErrorMsg('Informe usuário e senha para continuar.');
       return;
@@ -46,19 +134,24 @@ export function LoginView() {
     setSubmitting(true);
     try {
       await signInWithCredentials(username, password);
+      clearLoginGuard();
+      setLockedUntil(0);
+      setRemainingSeconds(0);
     } catch (err) {
+      setPassword('');
       const code = (err as { code?: string })?.code || '';
       if (
         code === 'auth/invalid-credential' ||
         code === 'auth/wrong-password' ||
-        code === 'auth/user-not-found'
+        code === 'auth/user-not-found' ||
+        code === 'auth/invalid-email'
       ) {
-        setErrorMsg('Usuário ou senha incorretos. Verifique com o administrador.');
+        registerFailedAttempt();
+        setErrorMsg('Usuário ou senha incorretos.');
       } else if (code === 'auth/operation-not-allowed') {
-        setErrorMsg(
-          'O login por E-mail/Senha precisa estar ativado no console do Firebase Authentication (Sign-in method > E-mail/senha).'
-        );
+        setErrorMsg('Login por usuário e senha não está habilitado no momento.');
       } else if (code === 'auth/too-many-requests') {
+        registerFailedAttempt(60_000);
         setErrorMsg('Muitas tentativas seguidas. Aguarde alguns instantes e tente novamente.');
       } else {
         setErrorMsg('Não foi possível entrar agora. Tente novamente.');
@@ -129,16 +222,16 @@ export function LoginView() {
     <div className="min-h-dvh bg-[#09090B] text-white flex flex-col items-center justify-center px-4 py-6 pt-safe pb-safe">
       <div className="w-full max-w-md space-y-6">
         {/* Direct Brand Header */}
-        <div className="flex flex-col items-center text-center space-y-2">
-          <div className="w-12 h-12 rounded-2xl bg-[#121216] border border-[#26262E] flex items-center justify-center text-[#D4AF37]">
-            <Smartphone className="w-6 h-6" />
+        <div className="flex flex-col items-center text-center space-y-2.5">
+          <div className="w-16 h-16 rounded-2xl bg-[#121216] border border-[#26262E] flex items-center justify-center p-2">
+            <BrandLogo size={42} />
           </div>
           <div>
             <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-white">
               Lucca <span className="text-[#D4AF37]">Cell</span>
             </h1>
             <p className="text-xs sm:text-sm text-zinc-400 mt-1">
-              Entre com seu usuário ou acesso administrativo
+              Acesso exclusivo da equipe
             </p>
           </div>
         </div>
@@ -151,6 +244,16 @@ export function LoginView() {
               className="rounded-xl bg-red-950/40 border border-red-800/60 px-4 py-3 text-sm text-red-200 leading-relaxed"
             >
               {errorMsg}
+            </div>
+          )}
+
+          {isLocked && (
+            <div
+              role="status"
+              className="rounded-xl bg-amber-950/35 border border-amber-700/50 px-4 py-3 text-xs text-amber-200 leading-relaxed"
+            >
+              Tentativas temporariamente bloqueadas por segurança. Aguarde{' '}
+              <span className="font-mono-tabular font-semibold">{remainingSeconds}s</span>.
             </div>
           )}
 
@@ -187,7 +290,7 @@ export function LoginView() {
                   autoComplete="current-password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder="••••••••"
+                  placeholder="••••••••••••"
                   className="w-full min-h-[48px] pl-10 pr-12 rounded-xl bg-[#09090B] border border-[#26262E] text-white placeholder:text-zinc-500 text-base sm:text-sm focus:outline-none focus:border-[#D4AF37] transition-colors"
                 />
                 <button
@@ -203,11 +306,15 @@ export function LoginView() {
 
             <button
               type="submit"
-              disabled={submitting || googleLoading}
+              disabled={submitting || googleLoading || isLocked}
               className="w-full min-h-[50px] px-5 py-3 rounded-xl bg-[#D4AF37] hover:bg-[#E5C158] disabled:opacity-60 text-black font-semibold text-sm flex items-center justify-center gap-2 transition-colors active:scale-[0.99]"
             >
               <LogIn className="w-4 h-4" />
-              {submitting ? 'Entrando...' : 'Entrar com Usuário'}
+              {submitting
+                ? 'Entrando...'
+                : isLocked
+                  ? `Aguarde ${remainingSeconds}s`
+                  : 'Entrar com Usuário'}
             </button>
           </form>
 

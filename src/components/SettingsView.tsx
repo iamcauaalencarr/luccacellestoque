@@ -11,6 +11,7 @@ import {
   CreditCard,
   Eye,
   EyeOff,
+  Globe,
   KeyRound,
   LogOut,
   MessageSquare,
@@ -369,8 +370,8 @@ export function SettingsView({
   const handleChangePassword = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!firebaseUser || !firebaseUser.email) return;
-    if (!currentPassword || newPassword.length < 6) {
-      onNotify('error', 'Informe a senha atual e uma nova senha com no mínimo 6 caracteres.');
+    if (!currentPassword || newPassword.length < 12) {
+      onNotify('error', 'Informe a senha atual e uma nova senha com no mínimo 12 caracteres.');
       return;
     }
     if (newPassword !== confirmPassword) {
@@ -392,7 +393,7 @@ export function SettingsView({
       if (code === 'auth/wrong-password' || code === 'auth/invalid-credential') {
         onNotify('error', 'Senha atual incorreta.');
       } else if (code === 'auth/weak-password') {
-        onNotify('error', 'A nova senha é muito fraca. Use ao menos 6 caracteres.');
+        onNotify('error', 'A nova senha é muito fraca. Use ao menos 12 caracteres.');
       } else {
         onNotify('error', 'Não foi possível alterar a senha agora.');
       }
@@ -744,16 +745,16 @@ export function SettingsView({
 
                   <div className="space-y-1.5">
                     <label htmlFor="cfg-new-pwd" className="block text-xs font-medium text-zinc-400">
-                      Nova senha (mín. 6)
+                      Nova senha (mín. 12)
                     </label>
                     <input
                       id="cfg-new-pwd"
                       type={showPasswords ? 'text' : 'password'}
                       autoComplete="new-password"
-                      minLength={6}
+                      minLength={12}
                       value={newPassword}
                       onChange={(e) => setNewPassword(e.target.value)}
-                      placeholder="••••••"
+                      placeholder="••••••••••••"
                       className="w-full min-h-[46px] px-3.5 rounded-xl bg-[#09090B] border border-[#26262E] text-white placeholder:text-zinc-600 text-base sm:text-sm focus:outline-none focus:border-[#D4AF37]"
                       required
                     />
@@ -767,10 +768,10 @@ export function SettingsView({
                       id="cfg-conf-pwd"
                       type={showPasswords ? 'text' : 'password'}
                       autoComplete="new-password"
-                      minLength={6}
+                      minLength={12}
                       value={confirmPassword}
                       onChange={(e) => setConfirmPassword(e.target.value)}
-                      placeholder="••••••"
+                      placeholder="••••••••••••"
                       className="w-full min-h-[46px] px-3.5 rounded-xl bg-[#09090B] border border-[#26262E] text-white placeholder:text-zinc-600 text-base sm:text-sm focus:outline-none focus:border-[#D4AF37]"
                       required
                     />
@@ -815,6 +816,70 @@ export function SettingsView({
               </div>
             )}
           </section>
+
+          {isAdmin && (
+            <section className="bg-[#121216] border border-[#26262E] rounded-2xl p-4 sm:p-5 space-y-4">
+              <div className="flex items-start gap-2.5">
+                <ShieldCheck className="w-5 h-5 text-[#D4AF37] shrink-0 mt-0.5" />
+                <div>
+                  <h2 className="font-display font-semibold text-base text-white">
+                    Segurança & Link Exclusivo de Clientes
+                  </h2>
+                  <p className="text-xs text-zinc-400 mt-0.5 leading-relaxed">
+                    Checklist de endurecimento no Firebase Console e variáveis de deploy na Vercel para separar o painel da área pública de OS.
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                <div className="rounded-xl bg-[#09090B] border border-[#26262E] p-3.5 space-y-2">
+                  <div className="flex items-center gap-2 text-zinc-100 font-semibold">
+                    <KeyRound className="w-3.5 h-3.5 text-[#D4AF37] shrink-0" />
+                    <span>Firebase Authentication</span>
+                  </div>
+                  <ol className="list-decimal list-inside space-y-1.5 text-zinc-400 leading-relaxed">
+                    <li>
+                      Em <strong className="text-zinc-200">Authentication → Sign-in method</strong>, ative{' '}
+                      <strong className="text-zinc-200">MFA (TOTP)</strong> para exigir aplicativo autenticador.
+                    </li>
+                    <li>
+                      Em <strong className="text-zinc-200">Settings → User actions</strong>, desative o{' '}
+                      <strong className="text-zinc-200">cadastro público</strong> (Enable create/sign-up).
+                    </li>
+                    <li>
+                      Ative <strong className="text-zinc-200">Email enumeration protection</strong> para não revelar contas existentes.
+                    </li>
+                  </ol>
+                </div>
+
+                <div className="rounded-xl bg-[#09090B] border border-[#26262E] p-3.5 space-y-2">
+                  <div className="flex items-center gap-2 text-zinc-100 font-semibold">
+                    <Globe className="w-3.5 h-3.5 text-[#D4AF37] shrink-0" />
+                    <span>Link separado na Vercel</span>
+                  </div>
+                  <p className="text-zinc-400 leading-relaxed">
+                    Crie um segundo projeto na Vercel apontando para o mesmo repositório (ex.:{' '}
+                    <span className="font-mono-tabular text-zinc-200">cliente-luccacell.vercel.app</span> ou{' '}
+                    <span className="font-mono-tabular text-zinc-200">cliente.seudominio.com.br</span>):
+                  </p>
+                  <ul className="space-y-1 font-mono-tabular text-[11px] text-zinc-300">
+                    <li>
+                      <span className="text-[#D4AF37]">Cliente:</span> VITE_APP_MODE=customer
+                    </li>
+                    <li>
+                      <span className="text-[#D4AF37]">Painel:</span> VITE_APP_MODE=staff
+                    </li>
+                    <li>
+                      <span className="text-[#D4AF37]">Links OS:</span> VITE_CUSTOMER_ORIGIN=https://cliente...
+                    </li>
+                    <li>
+                      <span className="text-[#D4AF37]">Legado:</span> VITE_ALLOW_LEGACY_REPAIR_ROUTE_ON_STAFF=false
+                    </li>
+                  </ul>
+                </div>
+              </div>
+            </section>
+          )}
         </div>
       )}
 

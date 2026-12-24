@@ -88,7 +88,7 @@ export function buildRepairWarrantyText(
   const store = formatTitleName(settings.storeName || 'Lucca Cell');
   const details = getRepairWarrantyDetails(repair, fallbackDeliveryDate);
   const terms = getEffectiveWarrantyTerms(settings.warrantyTerms);
-  const trackingUrl = buildRepairTrackingUrl(repair.trackingToken);
+  const trackingUrl = repair.trackingToken ? buildRepairTrackingUrl(repair.trackingToken) : '';
   const price = repair.finalPrice ?? repair.estimatedPrice;
   const specs = [
     repair.deviceStorageGb ? formatStorage(repair.deviceStorageGb) : '',
@@ -114,9 +114,7 @@ export function buildRepairWarrantyText(
       ? `*Garantia:* ${details.days} dias (válida até *${details.formattedEnd}*)`
       : `*Garantia:* Sem garantia adicional registrada`,
     terms,
-    ``,
-    `Acompanhe o resumo e a validade ao vivo:`,
-    trackingUrl,
+    ...(trackingUrl ? [``, `Acompanhe o resumo e a validade ao vivo:`, trackingUrl] : []),
   ].filter((line): line is string => line !== null);
 
   return lines.join('\n');
@@ -138,7 +136,7 @@ export function buildRepairWarrantyPdfBlob(
   const contentW = pageW - margin * 2;
   const details = getRepairWarrantyDetails(repair, fallbackDeliveryDate);
   const terms = getEffectiveWarrantyTerms(settings.warrantyTerms);
-  const trackingUrl = buildRepairTrackingUrl(repair.trackingToken);
+  const trackingUrl = repair.trackingToken ? buildRepairTrackingUrl(repair.trackingToken) : '';
   const storeName = (settings.storeName || 'Lucca Cell').trim().toUpperCase();
   const price = repair.finalPrice ?? repair.estimatedPrice;
   const specs = [
@@ -337,15 +335,22 @@ export function buildRepairWarrantyPdfBlob(
 
   y += termsBoxH + 10;
 
-  // Public verification link
+  // Public verification link or OS reference
   doc.setTextColor(110, 110, 118);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(7.5);
-  doc.text('ACOMPANHAMENTO E VALIDADE AO VIVO', margin, y);
+  doc.text(
+    trackingUrl ? 'ACOMPANHAMENTO E VALIDADE AO VIVO' : 'REFERÊNCIA DA ORDEM DE SERVIÇO',
+    margin,
+    y
+  );
   doc.setTextColor(35, 35, 42);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
-  const urlLines = doc.splitTextToSize(trackingUrl, contentW);
+  const referenceText = trackingUrl
+    ? trackingUrl
+    : `OS ${repair.orderCode} · Utilize o link seguro enviado no seu atendimento para consulta online.`;
+  const urlLines = doc.splitTextToSize(referenceText, contentW);
   doc.text(urlLines, margin, y + 5);
 
   // Signature lines near bottom if space permits

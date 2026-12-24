@@ -699,6 +699,9 @@ export async function createStaffUser(
   if (username.length < SCHEMA_LIMITS.USERNAME_MIN) {
     throw new Error('O nome de usuário deve ter pelo menos 3 caracteres válidos.');
   }
+  if (input.password.length < 12) {
+    throw new Error('A senha inicial deve ter pelo menos 12 caracteres.');
+  }
   const email = normalizeLoginIdentifier(username);
 
   const { secondaryAuth, cleanup } = getSecondaryProvisioningAuth();

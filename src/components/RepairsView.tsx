@@ -96,6 +96,11 @@ export function RepairsView({
 
   const handleCopyLink = async (repair: RepairOrder, e: React.MouseEvent) => {
     e.stopPropagation();
+    if (!repair.trackingToken) {
+      onSelectRepair(repair);
+      onNotify('info', 'Por segurança, abra a OS para gerar um novo link de envio único.');
+      return;
+    }
     const url = buildRepairTrackingUrl(repair.trackingToken);
     try {
       await navigator.clipboard.writeText(url);
@@ -377,15 +382,22 @@ export function RepairsView({
                     onClick={(e) => handleCopyLink(repair, e)}
                     className="min-h-[36px] px-3 rounded-lg bg-[#1A1A20] hover:bg-[#25252E] border border-[#26262E] text-zinc-200 text-xs font-medium inline-flex items-center gap-1.5 transition-colors"
                   >
-                    {isCopied ? (
-                      <>
-                        <Check className="w-3.5 h-3.5 text-emerald-400" />
-                        <span>Copiado</span>
-                      </>
+                    {repair.trackingToken ? (
+                      isCopied ? (
+                        <>
+                          <Check className="w-3.5 h-3.5 text-emerald-400" />
+                          <span>Copiado</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-3.5 h-3.5" />
+                          <span>Copiar link</span>
+                        </>
+                      )
                     ) : (
                       <>
-                        <Copy className="w-3.5 h-3.5" />
-                        <span>Copiar link</span>
+                        <Copy className="w-3.5 h-3.5 text-[#D4AF37]" />
+                        <span>Gerenciar link</span>
                       </>
                     )}
                   </button>

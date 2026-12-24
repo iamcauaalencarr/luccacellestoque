@@ -7,7 +7,10 @@ import {
   MessageCircle,
   Pencil,
   Phone,
+  RefreshCw,
+  ShieldAlert,
   ShieldCheck,
+  ShieldOff,
   Trash2,
   Wrench,
   X,
@@ -22,6 +25,8 @@ import { useAuth } from '../contexts/AuthContext';
 import {
   deleteRepairOrder,
   formatRepairActionError,
+  revokeRepairTrackingLink,
+  rotateRepairTrackingLink,
   updateRepairStatus,
 } from '../services/repairService';
 import {
@@ -35,6 +40,9 @@ import {
   REPAIR_STATUS_ORDER,
   REPAIR_STATUS_SHORT_LABELS,
 } from '../utils/formatters';
+import { formatDateTimeBR, timestampToDate } from '../utils/repairWarrantyPdf';
+import { isTrackingExpired } from '../utils/trackingSecurity';
+import type { OneTimeSharePayload } from './OneTimeLinkModal';
 import { RepairStatusBadge, REPAIR_STATUS_STYLES } from './RepairStatusBadge';
 import { RepairPhotosSection } from './RepairPhotosSection';
 import { RepairChecklistSection } from './RepairChecklistSection';
@@ -45,6 +53,7 @@ interface RepairDetailSheetProps {
   settings: StoreSettings;
   onClose: () => void;
   onEdit: (repair: RepairOrder) => void;
+  onLinkRotated?: (payload: OneTimeSharePayload) => void;
   onNotify: (type: 'success' | 'error' | 'info', text: string) => void;
 }
 
@@ -53,6 +62,7 @@ export function RepairDetailSheet({
   settings,
   onClose,
   onEdit,
+  onLinkRotated,
   onNotify,
 }: RepairDetailSheetProps) {
   const { profile } = useAuth();
@@ -61,6 +71,7 @@ export function RepairDetailSheet({
   const [copied, setCopied] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [managingLink, setManagingLink] = useState<'revoke' | 'rotate' | null>(null);
   const [warrantyModal, setWarrantyModal] = useState<{
     open: boolean;
     justDelivered: boolean;
@@ -72,22 +83,29 @@ export function RepairDetailSheet({
     setCustomerNote('');
     setConfirmDelete(false);
     setCopied(false);
+    setManagingLink(null);
     setWarrantyModal({ open: false, justDelivered: false, deliveredAtFallback: null });
   }, [repair?.id]);
 
   useEffect(() => {
     if (!repair) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !updatingStatus && !deleting && !warrantyModal.open) onClose();
+      if (e.key === 'Escape' && !updatingStatus && !deleting && !managingLink && !warrantyModal.open) {
+        onClose();
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [repair, updatingStatus, deleting, warrantyModal.open, onClose]);
+  }, [repair, updatingStatus, deleting, managingLink, warrantyModal.open, onClose]);
 
   if (!repair || !profile) return null;
 
   const isAdmin = profile.role === 'admin';
-  const trackingUrl = buildRepairTrackingUrl(repair.trackingToken);
+  const isLegacyLink = Boolean(repair.trackingToken && !repair.trackingTokenHash);
+  const isRevoked = repair.trackingRevoked === true;
+  const isExpired = isTrackingExpired({ expiresAt: repair.trackingExpiresAt });
+  const expiresDate = timestampToDate(repair.trackingExpiresAt);
+  const trackingUrl = repair.trackingToken ? buildRepairTrackingUrl(repair.trackingToken) : '';
   const whatsappMessage = buildRepairWhatsAppMessage(
     repair,
     settings.storeName || 'Lucca Cell',
@@ -97,6 +115,7 @@ export function RepairDetailSheet({
   const displayedPrice = repair.finalPrice ?? repair.estimatedPrice;
 
   const handleCopyLink = async () => {
+    if (!trackingUrl) return;
     try {
       await navigator.clipboard.writeText(trackingUrl);
       setCopied(true);
@@ -104,6 +123,52 @@ export function RepairDetailSheet({
       setTimeout(() => setCopied(false), 2000);
     } catch {
       onNotify('error', 'Não foi possível copiar o link.');
+    }
+  };
+
+  const handleRevokeLink = async () => {
+    setManagingLink('revoke');
+    try {
+      await revokeRepairTrackingLink(repair, {
+        uid: profile.uid,
+        displayName: profile.displayName,
+        role: profile.role,
+      });
+      onNotify('success', `Link da ${repair.orderCode} revogado imediatamente.`);
+    } catch (error) {
+      onNotify('error', formatRepairActionError(error, 'Não foi possível revogar o link.'));
+    } finally {
+      setManagingLink(null);
+    }
+  };
+
+  const handleRotateLink = async () => {
+    setManagingLink('rotate');
+    try {
+      const result = await rotateRepairTrackingLink(repair, settings, {
+        uid: profile.uid,
+        displayName: profile.displayName,
+        role: profile.role,
+      });
+      onLinkRotated?.({
+        orderCode: repair.orderCode,
+        customerName: repair.customerName,
+        customerPhone: repair.customerPhone,
+        deviceModel: repair.deviceModel,
+        trackingToken: result.trackingToken,
+        expiresAt: result.trackingExpiresAt,
+        reason: result.migrated ? 'migrated' : 'rotated',
+      });
+      onNotify(
+        'success',
+        result.migrated
+          ? `${repair.orderCode} migrada para link seguro (hash SHA-256).`
+          : `Novo link seguro gerado para ${repair.orderCode}.`
+      );
+    } catch (error) {
+      onNotify('error', formatRepairActionError(error, 'Não foi possível gerar novo link.'));
+    } finally {
+      setManagingLink(null);
     }
   };
 
@@ -219,41 +284,86 @@ export function RepairDetailSheet({
         <div className="overflow-y-auto px-5 py-4 space-y-5">
           {/* Customer Tracking Link Card */}
           <div className="rounded-2xl bg-[#0D0D11] border border-[#D4AF37]/35 p-4 space-y-3">
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
               <div className="flex items-center gap-2">
                 <Wrench className="w-4 h-4 text-[#D4AF37]" />
                 <span className="text-xs font-semibold uppercase tracking-wider text-[#D4AF37]">
                   Link exclusivo do cliente
                 </span>
               </div>
-              <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/12 border border-emerald-500/30 text-emerald-300 font-medium">
-                Somente leitura
-              </span>
+              <div className="flex items-center gap-1.5 flex-wrap">
+                {isLegacyLink && (
+                  <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/35 text-amber-300 font-medium">
+                    Link legado
+                  </span>
+                )}
+                {isRevoked ? (
+                  <span className="text-[10px] px-2 py-0.5 rounded-full bg-red-500/15 border border-red-500/35 text-red-300 font-medium">
+                    Revogado
+                  </span>
+                ) : isExpired ? (
+                  <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/35 text-amber-300 font-medium">
+                    Expirado
+                  </span>
+                ) : (
+                  <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/12 border border-emerald-500/30 text-emerald-300 font-medium">
+                    Ativo · Somente leitura
+                  </span>
+                )}
+              </div>
             </div>
 
-            <div className="flex items-center gap-2 rounded-xl bg-[#16161C] border border-[#26262E] px-3 py-2.5">
-              <span className="text-xs font-mono-tabular text-zinc-300 truncate flex-1 select-all">
-                {trackingUrl}
-              </span>
-              <button
-                type="button"
-                onClick={handleCopyLink}
-                aria-label="Copiar link"
-                className="shrink-0 min-h-[34px] px-3 rounded-lg bg-[#22222C] hover:bg-[#2C2C38] text-white text-xs font-medium flex items-center gap-1.5 transition-colors"
-              >
-                {copied ? (
-                  <>
-                    <Check className="w-3.5 h-3.5 text-emerald-400" />
-                    <span>Copiado</span>
-                  </>
-                ) : (
-                  <>
-                    <Copy className="w-3.5 h-3.5" />
-                    <span>Copiar</span>
-                  </>
+            {isLegacyLink ? (
+              <>
+                <div className="flex items-center gap-2 rounded-xl bg-[#16161C] border border-[#26262E] px-3 py-2.5">
+                  <span className="text-xs font-mono-tabular text-zinc-300 truncate flex-1 select-all">
+                    {trackingUrl}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleCopyLink}
+                    aria-label="Copiar link"
+                    className="shrink-0 min-h-[34px] px-3 rounded-lg bg-[#22222C] hover:bg-[#2C2C38] text-white text-xs font-medium flex items-center gap-1.5 transition-colors"
+                  >
+                    {copied ? (
+                      <>
+                        <Check className="w-3.5 h-3.5 text-emerald-400" />
+                        <span>Copiado</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3.5 h-3.5" />
+                        <span>Copiar</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+
+                <div className="rounded-xl bg-amber-500/10 border border-amber-500/30 p-3 flex items-start gap-2.5">
+                  <ShieldAlert className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
+                  <p className="text-[11px] text-amber-100/90 leading-relaxed">
+                    Esta OS foi criada antes da proteção por hash. O link antigo continua
+                    funcionando para o cliente, ou você pode migrá-lo para um link seguro de
+                    32 bytes (com validade e hash SHA-256).
+                  </p>
+                </div>
+              </>
+            ) : (
+              <div className="rounded-xl bg-[#16161C] border border-[#26262E] px-3.5 py-3 space-y-1">
+                <p className="text-xs text-zinc-200 font-medium">
+                  Token protegido por hash SHA-256 (exibição única)
+                </p>
+                <p className="text-[11px] text-zinc-400 leading-relaxed">
+                  Por segurança, o link completo não fica salvo no banco de dados. Se o cliente
+                  perder o endereço, gere um novo link abaixo (o anterior é desativado).
+                </p>
+                {expiresDate && (
+                  <p className="text-[11px] text-zinc-500 font-mono-tabular pt-0.5">
+                    Validade: {formatDateTimeBR(expiresDate)}
+                  </p>
                 )}
-              </button>
-            </div>
+              </div>
+            )}
 
             <div className="grid grid-cols-2 gap-2">
               {whatsappUrl ? (
@@ -269,7 +379,11 @@ export function RepairDetailSheet({
                 >
                   <MessageCircle className="w-4 h-4 shrink-0" />
                   <span className="truncate">
-                    {repair.status === 'pronto' ? 'Avisar que ficou pronto' : 'Enviar no WhatsApp'}
+                    {repair.status === 'pronto'
+                      ? 'Avisar que ficou pronto'
+                      : isLegacyLink
+                        ? 'Enviar no WhatsApp'
+                        : 'Atualizar no WhatsApp'}
                   </span>
                 </a>
               ) : (
@@ -278,15 +392,55 @@ export function RepairDetailSheet({
                 </span>
               )}
 
-              <a
-                href={trackingUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="min-h-[44px] px-3 rounded-xl bg-[#1A1A20] hover:bg-[#25252E] border border-[#26262E] text-zinc-200 text-xs font-medium flex items-center justify-center gap-2 transition-colors"
-              >
-                <ExternalLink className="w-4 h-4 shrink-0" />
-                <span>Abrir visão do cliente</span>
-              </a>
+              {isLegacyLink && trackingUrl ? (
+                <a
+                  href={trackingUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="min-h-[44px] px-3 rounded-xl bg-[#1A1A20] hover:bg-[#25252E] border border-[#26262E] text-zinc-200 text-xs font-medium flex items-center justify-center gap-2 transition-colors"
+                >
+                  <ExternalLink className="w-4 h-4 shrink-0" />
+                  <span>Abrir visão do cliente</span>
+                </a>
+              ) : (
+                <button
+                  type="button"
+                  disabled={Boolean(managingLink)}
+                  onClick={handleRotateLink}
+                  className="min-h-[44px] px-3 rounded-xl bg-[#D4AF37]/15 hover:bg-[#D4AF37]/25 border border-[#D4AF37]/40 text-[#D4AF37] text-xs font-semibold flex items-center justify-center gap-2 transition-colors disabled:opacity-60"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${managingLink === 'rotate' ? 'animate-spin' : ''}`} />
+                  <span>{managingLink === 'rotate' ? 'Gerando...' : 'Gerar novo link'}</span>
+                </button>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {isLegacyLink && (
+                <button
+                  type="button"
+                  disabled={Boolean(managingLink)}
+                  onClick={handleRotateLink}
+                  className="min-h-[40px] px-3 rounded-xl bg-[#D4AF37]/15 hover:bg-[#D4AF37]/25 border border-[#D4AF37]/40 text-[#D4AF37] text-xs font-semibold flex items-center justify-center gap-2 transition-colors disabled:opacity-60"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${managingLink === 'rotate' ? 'animate-spin' : ''}`} />
+                  <span>{managingLink === 'rotate' ? 'Migrando...' : 'Migrar para link seguro'}</span>
+                </button>
+              )}
+
+              {!isRevoked && (
+                <button
+                  type="button"
+                  disabled={Boolean(managingLink)}
+                  onClick={handleRevokeLink}
+                  className={`min-h-[40px] px-3 rounded-xl bg-red-500/10 hover:bg-red-500/20 border border-red-500/30 text-red-300 text-xs font-semibold flex items-center justify-center gap-2 transition-colors disabled:opacity-60 ${
+                    isLegacyLink ? '' : 'sm:col-span-2'
+                  }`}
+                >
+                  <ShieldOff className="w-3.5 h-3.5 shrink-0" />
+                  <span>{managingLink === 'revoke' ? 'Revogando...' : 'Revogar link'}</span>
+                </button>
+              )}
             </div>
 
             {repair.status === 'entregue' && (

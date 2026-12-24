@@ -20,6 +20,7 @@ import {
   type RepairPhotoStage,
   type UserRole,
 } from '../types';
+import { getRepairTrackingDocId } from '../utils/trackingSecurity';
 
 interface ActorContext {
   uid: string;
@@ -86,12 +87,45 @@ export function subscribeRepairPhotos(
   );
 }
 
+export async function fetchPublicRepairPhotos(
+  trackingDocId: string
+): Promise<Array<{ id: string; stage: RepairPhotoStage; caption?: string; dataUrl: string }>> {
+  const q = query(
+    collection(db, 'repairTracking', trackingDocId, 'photos'),
+    orderBy('createdAt', 'desc'),
+    limit(SCHEMA_LIMITS.REPAIR_PHOTO_MAX_COUNT)
+  );
+
+  try {
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => {
+      const data = d.data() as {
+        stage: RepairPhotoStage;
+        caption?: string;
+        dataUrl: string;
+      };
+      return {
+        id: d.id,
+        stage: data.stage,
+        caption: data.caption,
+        dataUrl: data.dataUrl,
+      };
+    });
+  } catch (err) {
+    const code = (err as { code?: string })?.code;
+    if (code !== 'permission-denied') {
+      logFirestoreError(err, OperationType.LIST, `repairTracking/${trackingDocId}/photos`);
+    }
+    return [];
+  }
+}
+
 export function subscribePublicRepairPhotos(
-  trackingToken: string,
+  trackingDocId: string,
   onData: (photos: Array<{ id: string; stage: RepairPhotoStage; caption?: string; dataUrl: string }>) => void
 ): () => void {
   const q = query(
-    collection(db, 'repairTracking', trackingToken, 'photos'),
+    collection(db, 'repairTracking', trackingDocId, 'photos'),
     orderBy('createdAt', 'desc'),
     limit(SCHEMA_LIMITS.REPAIR_PHOTO_MAX_COUNT)
   );
@@ -117,7 +151,7 @@ export function subscribePublicRepairPhotos(
     },
     (err) => {
       if (err.code !== 'permission-denied') {
-        logFirestoreError(err, OperationType.LIST, `repairTracking/${trackingToken}/photos`);
+        logFirestoreError(err, OperationType.LIST, `repairTracking/${trackingDocId}/photos`);
       }
       onData([]);
     }
@@ -125,7 +159,7 @@ export function subscribePublicRepairPhotos(
 }
 
 export async function addRepairPhoto(
-  repair: Pick<RepairOrder, 'id' | 'trackingToken'>,
+  repair: Pick<RepairOrder, 'id' | 'trackingToken' | 'trackingTokenHash'>,
   input: AddRepairPhotoInput,
   actor: ActorContext
 ): Promise<string> {
@@ -136,6 +170,7 @@ export async function addRepairPhoto(
   const caption = clampCaption(input.caption);
   const takenByName = clampActorName(actor.displayName);
   const photoRef = doc(collection(db, 'repairs', repair.id, 'photos'));
+  const trackingDocId = getRepairTrackingDocId(repair);
 
   const repairPhotoPayload = {
     stage: input.stage,
@@ -153,8 +188,8 @@ export async function addRepairPhoto(
     handleFirestoreError(error, OperationType.CREATE, `repairs/${repair.id}/photos/${photoRef.id}`);
   }
 
-  if (input.visibleToCustomer && repair.trackingToken) {
-    const publicPhotoRef = doc(db, 'repairTracking', repair.trackingToken, 'photos', photoRef.id);
+  if (input.visibleToCustomer && trackingDocId) {
+    const publicPhotoRef = doc(db, 'repairTracking', trackingDocId, 'photos', photoRef.id);
     try {
       await setDoc(publicPhotoRef, {
         stage: input.stage,
@@ -166,7 +201,7 @@ export async function addRepairPhoto(
       logFirestoreError(
         error,
         OperationType.CREATE,
-        `repairTracking/${repair.trackingToken}/photos/${photoRef.id}`
+        `repairTracking/${trackingDocId}/photos/${photoRef.id}`
       );
     }
   }
@@ -175,18 +210,21 @@ export async function addRepairPhoto(
 }
 
 export async function toggleRepairPhotoVisibility(
-  repair: Pick<RepairOrder, 'id' | 'trackingToken'>,
+  repair: Pick<RepairOrder, 'id' | 'trackingToken' | 'trackingTokenHash'>,
   photo: RepairPhoto,
   visibleToCustomer: boolean
 ): Promise<void> {
   const photoRef = doc(db, 'repairs', repair.id, 'photos', photo.id);
-  const publicPhotoRef = doc(db, 'repairTracking', repair.trackingToken, 'photos', photo.id);
+  const trackingDocId = getRepairTrackingDocId(repair);
 
   try {
     await updateDoc(photoRef, { visibleToCustomer });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `repairs/${repair.id}/photos/${photo.id}`);
   }
+
+  if (!trackingDocId) return;
+  const publicPhotoRef = doc(db, 'repairTracking', trackingDocId, 'photos', photo.id);
 
   try {
     if (visibleToCustomer) {
@@ -204,23 +242,26 @@ export async function toggleRepairPhotoVisibility(
     logFirestoreError(
       error,
       visibleToCustomer ? OperationType.WRITE : OperationType.DELETE,
-      `repairTracking/${repair.trackingToken}/photos/${photo.id}`
+      `repairTracking/${trackingDocId}/photos/${photo.id}`
     );
   }
 }
 
 export async function deleteRepairPhoto(
-  repair: Pick<RepairOrder, 'id' | 'trackingToken'>,
+  repair: Pick<RepairOrder, 'id' | 'trackingToken' | 'trackingTokenHash'>,
   photoId: string
 ): Promise<void> {
   const photoRef = doc(db, 'repairs', repair.id, 'photos', photoId);
-  const publicPhotoRef = doc(db, 'repairTracking', repair.trackingToken, 'photos', photoId);
+  const trackingDocId = getRepairTrackingDocId(repair);
 
   try {
     await deleteDoc(photoRef);
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, `repairs/${repair.id}/photos/${photoId}`);
   }
+
+  if (!trackingDocId) return;
+  const publicPhotoRef = doc(db, 'repairTracking', trackingDocId, 'photos', photoId);
 
   try {
     await deleteDoc(publicPhotoRef);
@@ -230,8 +271,9 @@ export async function deleteRepairPhoto(
 }
 
 export async function deleteAllRepairPhotos(
-  repair: Pick<RepairOrder, 'id' | 'trackingToken'>
+  repair: Pick<RepairOrder, 'id' | 'trackingToken' | 'trackingTokenHash'>
 ): Promise<void> {
+  const trackingDocId = getRepairTrackingDocId(repair);
   try {
     const snap = await getDocs(
       query(collection(db, 'repairs', repair.id, 'photos'), limit(SCHEMA_LIMITS.REPAIR_PHOTO_MAX_COUNT * 2))
@@ -240,8 +282,8 @@ export async function deleteAllRepairPhotos(
     const batch = writeBatch(db);
     for (const d of snap.docs) {
       batch.delete(d.ref);
-      if (repair.trackingToken) {
-        batch.delete(doc(db, 'repairTracking', repair.trackingToken, 'photos', d.id));
+      if (trackingDocId) {
+        batch.delete(doc(db, 'repairTracking', trackingDocId, 'photos', d.id));
       }
     }
     await batch.commit();

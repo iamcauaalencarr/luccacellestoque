@@ -10,6 +10,7 @@
 6. **Immutable Audit Logs**: `/auditLogs/{logId}` is strictly append-only (`allow update, delete: if false`). Every log entry must bind `actorId == request.auth.uid` and `createdAt == request.time`.
 7. **Temporal & ID Integrity**: All document IDs match `^[a-zA-Z0-9_\\-]+$` (max 128 chars) and all `createdAt`/`updatedAt` timestamps must equal `request.time`.
 8. **Store Settings Protection**: Only active staff may read `/settings/store` (`allow list: if false`). Only verified Admins may create or update `/settings/store` with strict key/type/range checks (`updatedBy == request.auth.uid`, `updatedAt == request.time`), including store identity/Pix/address details, seller permissions, installment/debit rates, warranty days/terms, WhatsApp footer, and low-stock threshold.
+9. **Public Repair Tracking Isolation & Hashed Capability Tokens**: New orders in `/repairs/{repairId}` must store only `trackingTokenHash` (64-char lowercase SHA-256 hex) with `trackingVersion == 2` and no plaintext `trackingToken`, atomically referencing `/repairTracking/{trackingTokenHash}`. `/repairTracking/{trackingToken}` forbids `list` (`allow list: if false`), grants single-doc read only when not revoked (`revoked != true`) and not expired (`expiresAt > request.time`), and gates `/repairTracking/{trackingToken}/photos/{photoId}` with `canReadPublicTracking(trackingToken)`. Legacy v1 links remain readable solely via single-doc `get` until migrated or revoked.
 
 ## 2. The "Dirty Dozen" Payloads (Adversarial Tests -> PERMISSION_DENIED)
 
@@ -25,7 +26,12 @@
 10. **Sealed Device Invalid Battery**: Admin creates `/devices/{id}` with `condition: "lacrado"` and `batteryHealth: 88` -> DENIED.
 11. **Timestamp Forgery**: A seller creates `/sales/{saleId}` with a backdated `createdAt` (`2020-01-01T00:00:00Z` != `request.time`) -> DENIED.
 12. **Audit Log Tampering / Deletion**: Even an Admin attempts to `update` or `delete` an existing `/auditLogs/{logId}` -> DENIED.
+13. **Anonymous Listing of `/repairTracking`**: Unauthenticated user attempts `list` on `/repairTracking` -> DENIED.
+14. **Expired Tracking Link Read**: Unauthenticated user reads `/repairTracking/{hash}` where `expiresAt <= request.time` -> DENIED.
+15. **Revoked Tracking Link Read**: Unauthenticated user reads `/repairTracking/{hash}` where `revoked == true` -> DENIED.
+16. **Photo Master Gate Bypass**: Unauthenticated user lists `/repairTracking/{hash}/photos` on an expired/revoked link -> DENIED.
+17. **Raw Token Creation on `/repairs`**: Staff attempts to create a new repair with plaintext `trackingToken` instead of v2 `trackingTokenHash` -> DENIED.
 
 ## 3. Test Runner Reference
 
-Tests verifying all 12 payloads against `@firebase/rules-unit-testing` are documented in `firestore.rules.test.ts`.
+Tests verifying all payloads and route/token security invariants live in `firestore.rules.test.ts` and `scripts/security.test.ts` (`npx tsx --test scripts/security.test.ts`).

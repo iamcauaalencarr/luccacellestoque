@@ -2,6 +2,7 @@ import { initializeApp, getApps, deleteApp } from 'firebase/app';
 import { getAuth, GoogleAuthProvider } from 'firebase/auth';
 import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
+import { redactSensitivePath } from './utils/trackingSecurity';
 
 export const BOOTSTRAPPED_ADMIN_EMAIL = 'iamkauanalencar@gmail.com';
 export const INTERNAL_AUTH_DOMAIN = 'luccacell.app';
@@ -87,24 +88,29 @@ export function logFirestoreError(
   operationType: OperationType,
   path: string | null
 ): FirestoreErrorInfo {
+  const safePath = redactSensitivePath(path);
+  const rawMessage = error instanceof Error ? error.message : String(error);
+  const safeError = rawMessage
+    .replace(/(repairTracking\/)[^/\s"']+/gi, '$1[redacted]')
+    .replace(/(\/reparo\/)[^/\s"']+/gi, '$1[redacted]');
   const errInfo: FirestoreErrorInfo = {
-    error: error instanceof Error ? error.message : String(error),
+    error: safeError,
     authInfo: {
       userId: auth.currentUser?.uid,
-      email: auth.currentUser?.email,
+      email: auth.currentUser?.email ? '[redacted]' : null,
       emailVerified: auth.currentUser?.emailVerified,
       isAnonymous: auth.currentUser?.isAnonymous,
       tenantId: auth.currentUser?.tenantId,
       providerInfo:
         auth.currentUser?.providerData?.map((provider) => ({
           providerId: provider.providerId,
-          email: provider.email,
+          email: null,
         })) || [],
     },
     operationType,
-    path,
+    path: safePath,
   };
-  console.warn(`[Firestore Error - ${operationType} on ${path || 'unknown'}]:`, errInfo.error);
+  console.warn(`[Firestore Error - ${operationType} on ${safePath || 'unknown'}]:`, errInfo.error);
   return errInfo;
 }
 

@@ -14,6 +14,7 @@ import {
   type RepairStatus,
   type SinglePaymentMethod,
 } from '../types';
+import { buildCustomerTrackingUrl } from './trackingSecurity';
 
 export function formatBRL(value: number): string {
   return new Intl.NumberFormat('pt-BR', {
@@ -421,11 +422,7 @@ export function getFirstName(fullName: string): string {
 }
 
 export function buildRepairTrackingUrl(trackingToken: string): string {
-  const origin =
-    typeof window !== 'undefined' && window.location?.origin
-      ? window.location.origin
-      : 'http://localhost:3000';
-  return `${origin}/reparo/${encodeURIComponent(trackingToken)}`;
+  return buildCustomerTrackingUrl(trackingToken);
 }
 
 export function buildRepairWhatsAppMessage(
@@ -441,10 +438,19 @@ export function buildRepairWhatsAppMessage(
     | 'warrantyDays'
   >,
   storeName: string,
-  storeAddress?: string
+  storeAddressOrUrl?: string,
+  overrideTrackingUrl?: string
 ): string {
   const firstName = getFirstName(repair.customerName);
-  const url = buildRepairTrackingUrl(repair.trackingToken);
+  // Support 3rd arg being either a storeAddress or (when called from one-time modal) an explicit URL
+  const looksLikeUrl =
+    typeof storeAddressOrUrl === 'string' &&
+    (/^https?:\/\//i.test(storeAddressOrUrl) || storeAddressOrUrl.startsWith('/reparo/'));
+  const storeAddress = looksLikeUrl ? undefined : storeAddressOrUrl;
+  const url =
+    overrideTrackingUrl ||
+    (looksLikeUrl ? storeAddressOrUrl : undefined) ||
+    (repair.trackingToken ? buildRepairTrackingUrl(repair.trackingToken) : '');
   const price = repair.finalPrice ?? repair.estimatedPrice;
 
   if (repair.status === 'pronto') {
@@ -456,9 +462,9 @@ export function buildRepairWhatsAppMessage(
         ? [`Garantia do serviço: *${repair.warrantyDays} dias*`]
         : []),
       ...(storeAddress?.trim() ? [`Endereço: ${storeAddress.trim()}`] : []),
-      '',
-      'Acompanhe todos os detalhes da sua ordem de serviço:',
-      url,
+      ...(url
+        ? ['', 'Acompanhe todos os detalhes da sua ordem de serviço:', url]
+        : ['', 'Apresente o código da OS na retirada.']),
     ];
     return lines.join('\n');
   }
@@ -470,17 +476,16 @@ export function buildRepairWhatsAppMessage(
       ...(repair.warrantyDays && repair.warrantyDays > 0
         ? [`Sua garantia é de *${repair.warrantyDays} dias*.`]
         : []),
-      '',
-      'Resumo do atendimento:',
-      url,
+      ...(url ? ['', 'Resumo do atendimento:', url] : []),
     ].join('\n');
   }
 
   const lines = [
     `Olá, ${firstName}!`,
-    `Segue o link para acompanhar o reparo do seu *${repair.deviceModel}* (${repair.orderCode}) na *${storeName}*:`,
-    '',
-    url,
+    url
+      ? `Segue o link para acompanhar o reparo do seu *${repair.deviceModel}* (${repair.orderCode}) na *${storeName}*:`
+      : `Atualização do reparo do seu *${repair.deviceModel}* (${repair.orderCode}) na *${storeName}*:`,
+    ...(url ? ['', url] : []),
     '',
     `Status atual: *${REPAIR_STATUS_LABELS[repair.status]}*`,
     ...(price && price > 0 ? [`Valor previsto: *${formatBRL(price)}*`] : []),
@@ -500,6 +505,8 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   CREATE_REPAIR: 'OS de reparo criada',
   UPDATE_REPAIR: 'OS de reparo atualizada',
   DELETE_REPAIR: 'OS de reparo removida',
+  REVOKE_REPAIR_LINK: 'Link de OS revogado',
+  ROTATE_REPAIR_LINK: 'Link de OS renovado/migrado',
   CREATE_USER: 'Usuário criado',
   UPDATE_USER_STATUS: 'Acesso alterado',
   UPDATE_SETTINGS: 'Configurações atualizadas',

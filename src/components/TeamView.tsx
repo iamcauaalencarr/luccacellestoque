@@ -44,8 +44,8 @@ export function TeamView({ staff, loading, onNotify }: TeamViewProps) {
       onNotify('error', 'O usuário precisa ter pelo menos 3 caracteres.');
       return;
     }
-    if (password.length < 6) {
-      onNotify('error', 'A senha inicial precisa ter no mínimo 6 caracteres.');
+    if (password.length < 12) {
+      onNotify('error', 'A senha inicial precisa ter no mínimo 12 caracteres.');
       return;
     }
 
@@ -83,7 +83,7 @@ export function TeamView({ staff, loading, onNotify }: TeamViewProps) {
           'Ative o provedor E-mail/Senha no Console do Firebase Authentication para criar vendedores.'
         );
       } else if (code === 'auth/weak-password') {
-        onNotify('error', 'A senha é muito fraca. Use ao menos 6 caracteres.');
+        onNotify('error', 'A senha é muito fraca. Use ao menos 12 caracteres.');
       } else {
         onNotify('error', 'Não foi possível criar o usuário. Tente novamente.');
       }
@@ -343,17 +343,17 @@ export function TeamView({ staff, loading, onNotify }: TeamViewProps) {
 
                 <div className="space-y-1.5">
                   <label htmlFor="staff-password" className="block text-xs font-medium text-zinc-400">
-                    Senha Inicial (mínimo 6 caracteres)
+                    Senha Inicial (mínimo 12 caracteres)
                   </label>
                   <div className="relative">
                     <Lock className="w-4 h-4 text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                     <input
                       id="staff-password"
                       type={showPassword ? 'text' : 'password'}
-                      minLength={6}
+                      minLength={12}
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
-                      placeholder="••••••"
+                      placeholder="••••••••••••"
                       className="w-full min-h-[48px] pl-10 pr-12 rounded-xl bg-[#09090B] border border-[#26262E] text-white placeholder:text-zinc-600 text-base sm:text-sm focus:outline-none focus:border-[#D4AF37]"
                       required
                     />

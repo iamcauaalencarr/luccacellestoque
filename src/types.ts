@@ -230,6 +230,8 @@ export type AuditAction =
   | 'CREATE_REPAIR'
   | 'UPDATE_REPAIR'
   | 'DELETE_REPAIR'
+  | 'REVOKE_REPAIR_LINK'
+  | 'ROTATE_REPAIR_LINK'
   | 'CREATE_USER'
   | 'UPDATE_USER_STATUS'
   | 'UPDATE_SETTINGS';
@@ -253,7 +255,13 @@ export interface RepairTimelineEntry {
 export interface RepairOrder {
   id: string;
   orderCode: string;
-  trackingToken: string;
+  /** Legacy v1 raw token (omitted on all v2 hashed orders). */
+  trackingToken?: string;
+  /** SHA-256 hex digest of the 32-byte tracking token (v2). */
+  trackingTokenHash?: string;
+  trackingExpiresAt?: Timestamp | null;
+  trackingRevoked?: boolean;
+  trackingVersion?: 1 | 2;
   customerName: string;
   customerPhone: string;
   deviceModel: string;
@@ -304,6 +312,9 @@ export interface RepairTrackingPublic {
   exitChecklist?: RepairChecklist;
   entryChecklistNote?: string;
   exitChecklistNote?: string;
+  revoked?: boolean;
+  expiresAt?: Timestamp | null;
+  tokenVersion?: 1 | 2;
   createdAt?: Timestamp | null;
   updatedAt?: Timestamp | null;
   readyAt?: Timestamp | null;

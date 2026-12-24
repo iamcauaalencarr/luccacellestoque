@@ -364,6 +364,11 @@
             "RESERVE_DEVICE",
             "RELEASE_RESERVATION",
             "REGISTER_SALE",
+            "CREATE_REPAIR",
+            "UPDATE_REPAIR",
+            "DELETE_REPAIR",
+            "REVOKE_REPAIR_LINK",
+            "ROTATE_REPAIR_LINK",
             "CREATE_USER",
             "UPDATE_USER_STATUS",
             "UPDATE_SETTINGS"
@@ -635,6 +640,9 @@
         "status": { "type": "string" },
         "warrantyDays": { "type": "integer", "minimum": 0, "maximum": 1095 },
         "warrantyTerms": { "type": "string", "maxLength": 240 },
+        "revoked": { "type": "boolean" },
+        "expiresAt": { "type": "string", "format": "date-time" },
+        "tokenVersion": { "type": "integer", "enum": [1, 2] },
         "deliveredAt": { "type": "string", "format": "date-time" }
       },
       "required": ["orderCode", "customerFirstName", "deviceModel", "problemSummary", "status"]

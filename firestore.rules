@@ -221,6 +221,20 @@ service cloud.firestore {
       return token is string && token.size() >= 24 && token.size() <= 96 && token.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
+    function isValidTrackingHash(hash) {
+      return hash is string && hash.size() == 64 && hash.matches('^[a-f0-9]{64}$');
+    }
+
+    function isTrackingDocReadable(docData) {
+      return (!('revoked' in docData) || docData.revoked != true)
+        && (!('expiresAt' in docData) || docData.expiresAt > request.time);
+    }
+
+    function canReadPublicTracking(trackingId) {
+      return exists(/databases/$(database)/documents/repairTracking/$(trackingId))
+        && isTrackingDocReadable(get(/databases/$(database)/documents/repairTracking/$(trackingId)).data);
+    }
+
     function isValidRepairStatus(status) {
       return status in ['recebido', 'em_analise', 'aguardando_peca', 'em_reparo', 'pronto', 'entregue', 'cancelado'];
     }
@@ -277,10 +291,16 @@ service cloud.firestore {
     }
 
     function isValidRepairOrder(data) {
-      return data.keys().hasAll(['orderCode', 'trackingToken', 'customerName', 'customerPhone', 'deviceModel', 'problemDescription', 'status', 'timeline', 'createdBy', 'createdByName', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['orderCode', 'trackingToken', 'customerName', 'customerPhone', 'deviceModel', 'deviceStorageGb', 'deviceColor', 'imei', 'problemDescription', 'publicNotes', 'internalNotes', 'status', 'estimatedPrice', 'finalPrice', 'warrantyDays', 'estimatedReadyLabel', 'timeline', 'entryChecklist', 'exitChecklist', 'entryChecklistNote', 'exitChecklistNote', 'shareChecklist', 'createdBy', 'createdByName', 'createdAt', 'updatedAt', 'readyAt', 'deliveredAt'])
+      return data.keys().hasAll(['orderCode', 'customerName', 'customerPhone', 'deviceModel', 'problemDescription', 'status', 'timeline', 'createdBy', 'createdByName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['orderCode', 'trackingToken', 'trackingTokenHash', 'trackingExpiresAt', 'trackingRevoked', 'trackingVersion', 'customerName', 'customerPhone', 'deviceModel', 'deviceStorageGb', 'deviceColor', 'imei', 'problemDescription', 'publicNotes', 'internalNotes', 'status', 'estimatedPrice', 'finalPrice', 'warrantyDays', 'estimatedReadyLabel', 'timeline', 'entryChecklist', 'exitChecklist', 'entryChecklistNote', 'exitChecklistNote', 'shareChecklist', 'createdBy', 'createdByName', 'createdAt', 'updatedAt', 'readyAt', 'deliveredAt'])
         && data.orderCode is string && data.orderCode.size() >= 3 && data.orderCode.size() <= 20
-        && isValidTrackingToken(data.trackingToken)
+        && (
+          ('trackingTokenHash' in data && isValidTrackingHash(data.trackingTokenHash) && !('trackingToken' in data))
+          || ('trackingToken' in data && isValidTrackingToken(data.trackingToken))
+        )
+        && (!('trackingExpiresAt' in data) || data.trackingExpiresAt is timestamp)
+        && (!('trackingRevoked' in data) || data.trackingRevoked is bool)
+        && (!('trackingVersion' in data) || data.trackingVersion in [1, 2])
         && data.customerName is string && data.customerName.size() >= 2 && data.customerName.size() <= 80
         && data.customerPhone is string && data.customerPhone.size() >= 8 && data.customerPhone.size() <= 30
         && data.deviceModel is string && data.deviceModel.size() >= 2 && data.deviceModel.size() <= 80
@@ -311,7 +331,7 @@ service cloud.firestore {
 
     function isValidRepairTracking(data) {
       return data.keys().hasAll(['orderCode', 'customerFirstName', 'deviceModel', 'problemSummary', 'status', 'storeName', 'timeline', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['orderCode', 'customerFirstName', 'deviceModel', 'deviceStorageGb', 'deviceColor', 'problemSummary', 'publicNotes', 'status', 'estimatedPrice', 'finalPrice', 'warrantyDays', 'warrantyTerms', 'estimatedReadyLabel', 'storeName', 'storePhone', 'storeAddress', 'timeline', 'entryChecklist', 'exitChecklist', 'entryChecklistNote', 'exitChecklistNote', 'createdAt', 'updatedAt', 'readyAt', 'deliveredAt'])
+        && data.keys().hasOnly(['orderCode', 'customerFirstName', 'deviceModel', 'deviceStorageGb', 'deviceColor', 'problemSummary', 'publicNotes', 'status', 'estimatedPrice', 'finalPrice', 'warrantyDays', 'warrantyTerms', 'estimatedReadyLabel', 'storeName', 'storePhone', 'storeAddress', 'timeline', 'entryChecklist', 'exitChecklist', 'entryChecklistNote', 'exitChecklistNote', 'revoked', 'expiresAt', 'tokenVersion', 'createdAt', 'updatedAt', 'readyAt', 'deliveredAt'])
         && data.orderCode is string && data.orderCode.size() >= 3 && data.orderCode.size() <= 20
         && data.customerFirstName is string && data.customerFirstName.size() >= 1 && data.customerFirstName.size() <= 40
         && data.deviceModel is string && data.deviceModel.size() >= 2 && data.deviceModel.size() <= 80
@@ -333,6 +353,9 @@ service cloud.firestore {
         && (!('exitChecklist' in data) || isValidRepairChecklist(data.exitChecklist))
         && (!('entryChecklistNote' in data) || (data.entryChecklistNote is string && data.entryChecklistNote.size() <= 200))
         && (!('exitChecklistNote' in data) || (data.exitChecklistNote is string && data.exitChecklistNote.size() <= 200))
+        && (!('revoked' in data) || data.revoked is bool)
+        && (!('expiresAt' in data) || data.expiresAt is timestamp)
+        && (!('tokenVersion' in data) || data.tokenVersion in [1, 2])
         && data.createdAt is timestamp
         && data.updatedAt is timestamp
         && (!('readyAt' in data) || data.readyAt is timestamp)
@@ -346,8 +369,14 @@ service cloud.firestore {
           'imei', 'problemDescription', 'publicNotes', 'internalNotes', 'status',
           'estimatedPrice', 'finalPrice', 'warrantyDays', 'estimatedReadyLabel',
           'timeline', 'entryChecklist', 'exitChecklist', 'entryChecklistNote',
-          'exitChecklistNote', 'shareChecklist', 'readyAt', 'deliveredAt', 'updatedAt'
+          'exitChecklistNote', 'shareChecklist', 'trackingToken', 'trackingTokenHash',
+          'trackingExpiresAt', 'trackingRevoked', 'trackingVersion', 'readyAt', 'deliveredAt', 'updatedAt'
         ])
+        && (!changed.hasAny(['trackingToken']) || (!('trackingToken' in data) && 'trackingTokenHash' in data))
+        && (!changed.hasAny(['trackingTokenHash']) || (isValidTrackingHash(data.trackingTokenHash) && data.trackingVersion == 2))
+        && (!changed.hasAny(['trackingExpiresAt']) || !('trackingExpiresAt' in data) || data.trackingExpiresAt is timestamp)
+        && (!changed.hasAny(['trackingRevoked']) || !('trackingRevoked' in data) || data.trackingRevoked is bool)
+        && (!changed.hasAny(['trackingVersion']) || !('trackingVersion' in data) || data.trackingVersion in [1, 2])
         && (!changed.hasAny(['customerName']) || (data.customerName is string && data.customerName.size() >= 2 && data.customerName.size() <= 80))
         && (!changed.hasAny(['customerPhone']) || (data.customerPhone is string && data.customerPhone.size() >= 8 && data.customerPhone.size() <= 30))
         && (!changed.hasAny(['deviceModel']) || (data.deviceModel is string && data.deviceModel.size() >= 2 && data.deviceModel.size() <= 80))
@@ -379,7 +408,7 @@ service cloud.firestore {
           'problemSummary', 'publicNotes', 'status', 'estimatedPrice', 'finalPrice',
           'warrantyDays', 'warrantyTerms', 'estimatedReadyLabel', 'storeName', 'storePhone', 'storeAddress',
           'timeline', 'entryChecklist', 'exitChecklist', 'entryChecklistNote',
-          'exitChecklistNote', 'readyAt', 'deliveredAt', 'updatedAt'
+          'exitChecklistNote', 'revoked', 'expiresAt', 'tokenVersion', 'readyAt', 'deliveredAt', 'updatedAt'
         ])
         && (!changed.hasAny(['customerFirstName']) || (data.customerFirstName is string && data.customerFirstName.size() >= 1 && data.customerFirstName.size() <= 40))
         && (!changed.hasAny(['deviceModel']) || (data.deviceModel is string && data.deviceModel.size() >= 2 && data.deviceModel.size() <= 80))
@@ -397,10 +426,13 @@ service cloud.firestore {
         && (!changed.hasAny(['storePhone']) || !('storePhone' in data) || (data.storePhone is string && data.storePhone.size() <= 30))
         && (!changed.hasAny(['storeAddress']) || !('storeAddress' in data) || (data.storeAddress is string && data.storeAddress.size() <= 120))
         && (!changed.hasAny(['timeline']) || isValidRepairTimeline(data.timeline))
-        && (!changed.hasAny(['entryChecklist']) || !('entryChecklist' in data) || isValidRepairChecklist(data.entryChecklist))
-        && (!changed.hasAny(['exitChecklist']) || !('exitChecklist' in data) || isValidRepairChecklist(data.exitChecklist))
-        && (!changed.hasAny(['entryChecklistNote']) || !('entryChecklistNote' in data) || (data.entryChecklistNote is string && data.entryChecklistNote.size() <= 200))
-        && (!changed.hasAny(['exitChecklistNote']) || !('exitChecklistNote' in data) || (data.exitChecklistNote is string && data.exitChecklistNote.size() <= 200))
+        && (!('entryChecklist' in data) || !changed.hasAny(['entryChecklist']) || isValidRepairChecklist(data.entryChecklist))
+        && (!('exitChecklist' in data) || !changed.hasAny(['exitChecklist']) || isValidRepairChecklist(data.exitChecklist))
+        && (!('entryChecklistNote' in data) || !changed.hasAny(['entryChecklistNote']) || (data.entryChecklistNote is string && data.entryChecklistNote.size() <= 200))
+        && (!('exitChecklistNote' in data) || !changed.hasAny(['exitChecklistNote']) || (data.exitChecklistNote is string && data.exitChecklistNote.size() <= 200))
+        && (!changed.hasAny(['revoked']) || !('revoked' in data) || data.revoked is bool)
+        && (!changed.hasAny(['expiresAt']) || !('expiresAt' in data) || data.expiresAt is timestamp)
+        && (!changed.hasAny(['tokenVersion']) || !('tokenVersion' in data) || data.tokenVersion in [1, 2])
         && (!changed.hasAny(['readyAt']) || !('readyAt' in data) || data.readyAt is timestamp)
         && (!changed.hasAny(['deliveredAt']) || !('deliveredAt' in data) || data.deliveredAt is timestamp);
     }
@@ -443,7 +475,7 @@ service cloud.firestore {
         && isValidId(data.actorId)
         && data.actorName is string && data.actorName.size() >= 2 && data.actorName.size() <= 80
         && data.actorRole in ['admin', 'vendedor']
-        && data.action in ['CREATE_DEVICE', 'UPDATE_DEVICE', 'DELETE_DEVICE', 'RESERVE_DEVICE', 'RELEASE_RESERVATION', 'REGISTER_SALE', 'CREATE_REPAIR', 'UPDATE_REPAIR', 'DELETE_REPAIR', 'CREATE_USER', 'UPDATE_USER_STATUS', 'UPDATE_SETTINGS']
+        && data.action in ['CREATE_DEVICE', 'UPDATE_DEVICE', 'DELETE_DEVICE', 'RESERVE_DEVICE', 'RELEASE_RESERVATION', 'REGISTER_SALE', 'CREATE_REPAIR', 'UPDATE_REPAIR', 'DELETE_REPAIR', 'REVOKE_REPAIR_LINK', 'ROTATE_REPAIR_LINK', 'CREATE_USER', 'UPDATE_USER_STATUS', 'UPDATE_SETTINGS']
         && isValidId(data.targetId)
         && data.summary is string && data.summary.size() >= 3 && data.summary.size() <= 240
         && data.createdAt is timestamp;
@@ -766,15 +798,23 @@ service cloud.firestore {
         && incoming().createdBy == request.auth.uid
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
-        && existsAfter(/databases/$(database)/documents/repairTracking/$(incoming().trackingToken));
+        && 'trackingTokenHash' in incoming()
+        && !('trackingToken' in incoming())
+        && incoming().trackingVersion == 2
+        && isValidTrackingHash(incoming().trackingTokenHash)
+        && existsAfter(/databases/$(database)/documents/repairTracking/$(incoming().trackingTokenHash));
       allow update: if isValidId(repairId)
         && isActiveStaff()
         && (!('createdBy' in existing()) || incoming().createdBy == existing().createdBy)
         && (!('createdAt' in existing()) || incoming().createdAt == existing().createdAt)
-        && (!('trackingToken' in existing()) || incoming().trackingToken == existing().trackingToken)
         && (!('orderCode' in existing()) || incoming().orderCode == existing().orderCode)
         && incoming().updatedAt == request.time
-        && isValidRepairPatch(incoming(), existing());
+        && isValidRepairPatch(incoming(), existing())
+        && (
+          !('trackingTokenHash' in incoming())
+          || ('trackingTokenHash' in existing() && incoming().trackingTokenHash == existing().trackingTokenHash)
+          || existsAfter(/databases/$(database)/documents/repairTracking/$(incoming().trackingTokenHash))
+        );
       allow delete: if isValidId(repairId) && isAdmin();
 
       // 7a. Repair Condition Photos (Staff-Only Subcollection, Master Gate)
@@ -807,7 +847,8 @@ service cloud.firestore {
 
     // 8. Customer-Safe Repair Tracking Projection (Capability-Token Single-Doc Get Only)
     match /repairTracking/{trackingToken} {
-      allow get: if isValidTrackingToken(trackingToken);
+      allow get: if isValidTrackingToken(trackingToken)
+        && (isActiveStaff() || (resource != null && isTrackingDocReadable(resource.data)));
       allow list: if false;
       allow create: if isValidTrackingToken(trackingToken)
         && isActiveStaff()
@@ -822,10 +863,13 @@ service cloud.firestore {
         && isValidRepairTrackingPatch(incoming(), existing());
       allow delete: if isValidTrackingToken(trackingToken) && isAdmin();
 
-      // 8a. Customer-Safe Repair Condition Photos (explicitly shared by staff only)
+      // 8a. Customer-Safe Repair Condition Photos (Master Gate tied to parent tracking status)
       match /photos/{photoId} {
-        allow get: if isValidTrackingToken(trackingToken) && isValidId(photoId);
-        allow list: if isValidTrackingToken(trackingToken);
+        allow get: if isValidTrackingToken(trackingToken)
+          && isValidId(photoId)
+          && (isActiveStaff() || canReadPublicTracking(trackingToken));
+        allow list: if isValidTrackingToken(trackingToken)
+          && (isActiveStaff() || canReadPublicTracking(trackingToken));
         allow create: if isValidTrackingToken(trackingToken)
           && isValidId(photoId)
           && isActiveStaff()

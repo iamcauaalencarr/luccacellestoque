@@ -3,12 +3,16 @@ import {
   deleteField,
   doc,
   getDoc,
+  getDocs,
+  limit,
+  query,
   serverTimestamp,
   setDoc,
+  Timestamp,
   updateDoc,
   writeBatch,
 } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from '../firebase';
+import { db, handleFirestoreError, logFirestoreError, OperationType } from '../firebase';
 import {
   SCHEMA_LIMITS,
   type AuditAction,
@@ -28,6 +32,13 @@ import {
   REPAIR_STATUS_LABELS,
 } from '../utils/formatters';
 import { sanitizeRepairChecklist } from '../utils/repairChecklist';
+import {
+  computeTrackingExpiry,
+  generateTrackingToken as generateSecureTrackingToken,
+  getRepairTrackingDocId,
+  hashTrackingToken,
+  isValidTrackingDocId,
+} from '../utils/trackingSecurity';
 
 interface ActorContext {
   uid: string;
@@ -64,13 +75,7 @@ function clampString(value: string, max: number): string {
  * Matches Firestore rule regex ^[a-zA-Z0-9_-]{24,96}$.
  */
 export function generateTrackingToken(): string {
-  const bytes = new Uint8Array(32);
-  crypto.getRandomValues(bytes);
-  let binary = '';
-  for (let i = 0; i < bytes.length; i++) {
-    binary += String.fromCharCode(bytes[i]);
-  }
-  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  return generateSecureTrackingToken();
 }
 
 /**
@@ -124,7 +129,7 @@ const VALID_REPAIR_STATUSES = new Set<RepairStatus>([
 ]);
 
 function isValidTrackingTokenSyntax(token?: string): boolean {
-  return Boolean(token && /^[a-zA-Z0-9_-]{24,96}$/.test(token));
+  return isValidTrackingDocId(token);
 }
 
 function sanitizeTimelineEntry(entry: RepairTimelineEntry): RepairTimelineEntry | null {
@@ -218,11 +223,22 @@ function cleanOptionalStorage(value?: number): number | undefined {
   return Math.max(16, Math.min(4096, Math.round(value)));
 }
 
+export interface CreatedRepairResult {
+  id: string;
+  orderCode: string;
+  trackingToken: string;
+  trackingTokenHash: string;
+  trackingExpiresAt: Date;
+  customerName: string;
+  customerPhone: string;
+  deviceModel: string;
+}
+
 export async function createRepairOrder(
   input: RepairFormInput,
   settings: StoreSettings,
   actor: ActorContext
-): Promise<{ id: string; orderCode: string; trackingToken: string }> {
+): Promise<CreatedRepairResult> {
   const customerName = clampString(formatTitleName(input.customerName), SCHEMA_LIMITS.CUSTOMER_MAX);
   const customerPhone = formatPhoneBR(input.customerPhone);
   const deviceModel = clampString(formatDeviceModelName(input.deviceModel), SCHEMA_LIMITS.MODEL_MAX);
@@ -258,7 +274,10 @@ export async function createRepairOrder(
     : '';
 
   const orderCode = generateOrderCode();
-  const trackingToken = generateTrackingToken();
+  const trackingToken = generateSecureTrackingToken();
+  const trackingTokenHash = await hashTrackingToken(trackingToken);
+  const trackingExpiresAtDate = computeTrackingExpiry(status);
+  const trackingExpiresAtTs = Timestamp.fromDate(trackingExpiresAtDate);
   const nowIso = new Date().toISOString();
 
   const initialTimeline: RepairTimelineEntry[] = [
@@ -271,7 +290,7 @@ export async function createRepairOrder(
   ];
 
   const repairRef = doc(collection(db, 'repairs'));
-  const trackingRef = doc(db, 'repairTracking', trackingToken);
+  const trackingRef = doc(db, 'repairTracking', trackingTokenHash);
   const auditRef = doc(collection(db, 'auditLogs'));
   const batch = writeBatch(db);
 
@@ -282,9 +301,13 @@ export async function createRepairOrder(
     : '';
   const shareChecklist = Boolean(input.shareChecklist);
 
+  // Store ONLY the SHA-256 hash on the repair order (raw token is returned once and never persisted).
   batch.set(repairRef, {
     orderCode,
-    trackingToken,
+    trackingTokenHash,
+    trackingExpiresAt: trackingExpiresAtTs,
+    trackingRevoked: false,
+    trackingVersion: 2,
     customerName,
     customerPhone,
     deviceModel,
@@ -311,7 +334,7 @@ export async function createRepairOrder(
     ...(status === 'entregue' ? { deliveredAt: serverTimestamp() } : {}),
   });
 
-  // Public customer-safe projection: strictly NO phone, NO full name, NO IMEI, NO internalNotes
+  // Public customer-safe projection keyed strictly by SHA-256(token)
   batch.set(trackingRef, {
     orderCode,
     customerFirstName: getFirstName(customerName),
@@ -332,6 +355,9 @@ export async function createRepairOrder(
     ...(storePhone ? { storePhone } : {}),
     ...(storeAddress ? { storeAddress } : {}),
     timeline: initialTimeline,
+    revoked: false,
+    expiresAt: trackingExpiresAtTs,
+    tokenVersion: 2,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
     ...(status === 'pronto' ? { readyAt: serverTimestamp() } : {}),
@@ -350,7 +376,16 @@ export async function createRepairOrder(
 
   try {
     await batch.commit();
-    return { id: repairRef.id, orderCode, trackingToken };
+    return {
+      id: repairRef.id,
+      orderCode,
+      trackingToken,
+      trackingTokenHash,
+      trackingExpiresAt: trackingExpiresAtDate,
+      customerName,
+      customerPhone,
+      deviceModel,
+    };
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, `repairs/${repairRef.id}`);
   }
@@ -418,9 +453,10 @@ export async function updateRepairOrder(
   const shouldWriteTimeline = statusChanged || !hasExistingTimeline;
 
   const repairRef = doc(db, 'repairs', existing.id);
-  const hasValidToken = isValidTrackingTokenSyntax(existing.trackingToken);
+  const trackingDocId = getRepairTrackingDocId(existing);
+  const hasValidToken = isValidTrackingTokenSyntax(trackingDocId);
   const trackingRef = hasValidToken
-    ? doc(db, 'repairTracking', existing.trackingToken)
+    ? doc(db, 'repairTracking', trackingDocId)
     : null;
   const auditRef = doc(collection(db, 'auditLogs'));
 
@@ -527,8 +563,11 @@ export async function updateRepairOrder(
     trackingUpdate.readyAt = serverTimestamp();
   }
   if (status === 'entregue' && existing.status !== 'entregue') {
+    const deliveredExpiry = Timestamp.fromDate(computeTrackingExpiry('entregue'));
     repairUpdate.deliveredAt = serverTimestamp();
+    repairUpdate.trackingExpiresAt = deliveredExpiry;
     trackingUpdate.deliveredAt = serverTimestamp();
+    trackingUpdate.expiresAt = deliveredExpiry;
   }
 
   // Step 1: Update primary repair order document
@@ -646,11 +685,16 @@ export async function updateRepairStatus(
     : '';
 
   const repairRef = doc(db, 'repairs', existing.id);
-  const hasValidToken = isValidTrackingTokenSyntax(existing.trackingToken);
+  const trackingDocId = getRepairTrackingDocId(existing);
+  const hasValidToken = isValidTrackingTokenSyntax(trackingDocId);
   const trackingRef = hasValidToken
-    ? doc(db, 'repairTracking', existing.trackingToken)
+    ? doc(db, 'repairTracking', trackingDocId)
     : null;
   const auditRef = doc(collection(db, 'auditLogs'));
+  const deliveredExpiry =
+    nextStatus === 'entregue' || nextStatus === 'cancelado'
+      ? Timestamp.fromDate(computeTrackingExpiry(nextStatus))
+      : null;
 
   const repairUpdate: Record<string, unknown> = {
     status: nextStatus,
@@ -659,6 +703,7 @@ export async function updateRepairStatus(
     ...(cleanNote ? { publicNotes: cleanNote } : {}),
     ...(nextStatus === 'pronto' ? { readyAt: serverTimestamp() } : {}),
     ...(nextStatus === 'entregue' ? { deliveredAt: serverTimestamp() } : {}),
+    ...(deliveredExpiry ? { trackingExpiresAt: deliveredExpiry } : {}),
   };
 
   // Step 1: Update primary repair order document
@@ -693,6 +738,7 @@ export async function updateRepairStatus(
           ...(warrantyTerms ? { warrantyTerms } : {}),
           ...(nextStatus === 'pronto' ? { readyAt: serverTimestamp() } : {}),
           ...(nextStatus === 'entregue' ? { deliveredAt: serverTimestamp() } : {}),
+          ...(deliveredExpiry ? { expiresAt: deliveredExpiry } : {}),
         };
         await updateDoc(trackingRef, trackingUpdate);
       } else {
@@ -749,11 +795,7 @@ export async function updateRepairStatus(
         });
       }
     } catch (error) {
-      const info = {
-        error: error instanceof Error ? error.message : String(error),
-        path: `repairTracking/${existing.trackingToken}`,
-      };
-      console.warn('[Firestore Error - repairTracking sync]:', info);
+      logFirestoreError(error, OperationType.WRITE, `repairTracking/${trackingDocId}`);
       warnings.push('link público (repairTracking)');
     }
   }
@@ -825,8 +867,9 @@ export async function saveRepairChecklist(
 
   let warning: string | undefined;
 
-  if (isValidTrackingTokenSyntax(existing.trackingToken)) {
-    const trackingRef = doc(db, 'repairTracking', existing.trackingToken);
+  const trackingDocId = getRepairTrackingDocId(existing);
+  if (isValidTrackingTokenSyntax(trackingDocId)) {
+    const trackingRef = doc(db, 'repairTracking', trackingDocId);
     try {
       const trackingPatch: Record<string, unknown> = {
         entryChecklist: share && hasEntry ? cleanEntry : deleteField(),
@@ -837,7 +880,7 @@ export async function saveRepairChecklist(
       };
       await updateDoc(trackingRef, trackingPatch);
     } catch (error) {
-      console.warn('[Firestore Error - repairTracking checklist sync]:', error);
+      logFirestoreError(error, OperationType.UPDATE, `repairTracking/${trackingDocId}`);
       warning = 'Checklist salvo na OS, mas não foi possível sincronizar com o link público.';
     }
   }
@@ -859,6 +902,190 @@ export async function saveRepairChecklist(
   return warning ? { warning } : {};
 }
 
+export async function revokeRepairTrackingLink(
+  repair: RepairOrder,
+  actor: ActorContext
+): Promise<void> {
+  const trackingDocId = getRepairTrackingDocId(repair);
+  const batch = writeBatch(db);
+  batch.update(doc(db, 'repairs', repair.id), {
+    trackingRevoked: true,
+    updatedAt: serverTimestamp(),
+  });
+  if (isValidTrackingTokenSyntax(trackingDocId)) {
+    batch.update(doc(db, 'repairTracking', trackingDocId), {
+      revoked: true,
+      updatedAt: serverTimestamp(),
+    });
+  }
+  batch.set(
+    doc(collection(db, 'auditLogs')),
+    buildAuditPayload(
+      actor,
+      'REVOKE_REPAIR_LINK',
+      repair.id,
+      `Revogou o link de acompanhamento de ${repair.orderCode}`
+    )
+  );
+  try {
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `repairs/${repair.id}`);
+  }
+}
+
+/**
+ * Generates a fresh 32-byte tracking token stored strictly as SHA-256 hash.
+ * Used both to rotate compromised/expired v2 links and to migrate legacy v1 links without deleting data.
+ */
+export async function rotateRepairTrackingLink(
+  repair: RepairOrder,
+  settings: StoreSettings,
+  actor: ActorContext
+): Promise<{
+  trackingToken: string;
+  trackingTokenHash: string;
+  trackingExpiresAt: Date;
+  migrated: boolean;
+}> {
+  const oldTrackingDocId = getRepairTrackingDocId(repair);
+  const wasLegacy = Boolean(repair.trackingToken && !repair.trackingTokenHash);
+
+  const newToken = generateSecureTrackingToken();
+  const newHash = await hashTrackingToken(newToken);
+  const expiresAtDate = computeTrackingExpiry(repair.status);
+  const expiresAtTs = Timestamp.fromDate(expiresAtDate);
+
+  const storeName = sanitizeStoreName(settings.storeName);
+  const storePhone = settings.storePhone
+    ? clampString(settings.storePhone, SCHEMA_LIMITS.STORE_PHONE_MAX)
+    : '';
+  const storeAddress = settings.storeAddress
+    ? clampString(settings.storeAddress, SCHEMA_LIMITS.STORE_ADDRESS_MAX)
+    : '';
+  const warrantyTerms = settings.warrantyTerms
+    ? clampString(settings.warrantyTerms, SCHEMA_LIMITS.WARRANTY_TERMS_MAX)
+    : '';
+
+  const safeTimeline =
+    Array.isArray(repair.timeline) && repair.timeline.length > 0
+      ? repair.timeline
+      : [
+          {
+            status: repair.status,
+            label: REPAIR_STATUS_LABELS[repair.status],
+            at: new Date().toISOString(),
+          },
+        ];
+
+  const batch = writeBatch(db);
+  const newTrackingRef = doc(db, 'repairTracking', newHash);
+
+  batch.set(newTrackingRef, {
+    orderCode: clampString(repair.orderCode || 'OS-000', SCHEMA_LIMITS.REPAIR_ORDER_CODE_MAX),
+    customerFirstName: getFirstName(repair.customerName || 'Cliente'),
+    deviceModel: clampString(repair.deviceModel || 'Aparelho', SCHEMA_LIMITS.MODEL_MAX),
+    ...(repair.deviceStorageGb ? { deviceStorageGb: repair.deviceStorageGb } : {}),
+    ...(repair.deviceColor && repair.deviceColor.length >= 2
+      ? { deviceColor: clampString(repair.deviceColor, SCHEMA_LIMITS.COLOR_MAX) }
+      : {}),
+    problemSummary: clampString(repair.problemDescription || 'Reparo em assistência', SCHEMA_LIMITS.REPAIR_PROBLEM_MAX),
+    ...(repair.publicNotes ? { publicNotes: clampString(repair.publicNotes, SCHEMA_LIMITS.REPAIR_NOTES_MAX) } : {}),
+    status: repair.status,
+    ...(repair.estimatedPrice !== undefined ? { estimatedPrice: repair.estimatedPrice } : {}),
+    ...(repair.finalPrice !== undefined ? { finalPrice: repair.finalPrice } : {}),
+    ...(repair.warrantyDays !== undefined ? { warrantyDays: repair.warrantyDays } : {}),
+    ...(warrantyTerms ? { warrantyTerms } : {}),
+    ...(repair.estimatedReadyLabel ? { estimatedReadyLabel: clampString(repair.estimatedReadyLabel, SCHEMA_LIMITS.REPAIR_READY_LABEL_MAX) } : {}),
+    ...(repair.shareChecklist && repair.entryChecklist ? { entryChecklist: repair.entryChecklist } : {}),
+    ...(repair.shareChecklist && repair.exitChecklist ? { exitChecklist: repair.exitChecklist } : {}),
+    ...(repair.shareChecklist && repair.entryChecklistNote ? { entryChecklistNote: repair.entryChecklistNote } : {}),
+    ...(repair.shareChecklist && repair.exitChecklistNote ? { exitChecklistNote: repair.exitChecklistNote } : {}),
+    storeName,
+    ...(storePhone ? { storePhone } : {}),
+    ...(storeAddress ? { storeAddress } : {}),
+    timeline: safeTimeline,
+    revoked: false,
+    expiresAt: expiresAtTs,
+    tokenVersion: 2,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+    ...(repair.readyAt ? { readyAt: repair.readyAt } : {}),
+    ...(repair.deliveredAt ? { deliveredAt: repair.deliveredAt } : {}),
+  });
+
+  const repairPatch: Record<string, unknown> = {
+    trackingTokenHash: newHash,
+    trackingExpiresAt: expiresAtTs,
+    trackingRevoked: false,
+    trackingVersion: 2,
+    updatedAt: serverTimestamp(),
+  };
+  if (repair.trackingToken) {
+    repairPatch.trackingToken = deleteField();
+  }
+  batch.update(doc(db, 'repairs', repair.id), repairPatch);
+
+  // Revoke old tracking doc instead of deleting it (preserves records while blocking public reads immediately).
+  if (isValidTrackingTokenSyntax(oldTrackingDocId) && oldTrackingDocId !== newHash) {
+    batch.update(doc(db, 'repairTracking', oldTrackingDocId), {
+      revoked: true,
+      updatedAt: serverTimestamp(),
+    });
+  }
+
+  batch.set(
+    doc(collection(db, 'auditLogs')),
+    buildAuditPayload(
+      actor,
+      'ROTATE_REPAIR_LINK',
+      repair.id,
+      wasLegacy
+        ? `Migrou ${repair.orderCode} para link seguro (hash SHA-256)`
+        : `Gerou novo link seguro para ${repair.orderCode}`
+    )
+  );
+
+  try {
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `repairs/${repair.id}`);
+  }
+
+  // Best-effort copy of customer-visible photos into the new hashed tracking subcollection
+  try {
+    const photosSnap = await getDocs(
+      query(
+        collection(db, 'repairs', repair.id, 'photos'),
+        limit(SCHEMA_LIMITS.REPAIR_PHOTO_MAX_COUNT * 2)
+      )
+    );
+    const shared = photosSnap.docs.filter((d) => Boolean(d.data().visibleToCustomer));
+    if (shared.length > 0) {
+      const photoBatch = writeBatch(db);
+      for (const p of shared) {
+        const d = p.data();
+        photoBatch.set(doc(db, 'repairTracking', newHash, 'photos', p.id), {
+          stage: d.stage,
+          ...(d.caption ? { caption: d.caption } : {}),
+          dataUrl: d.dataUrl,
+          createdAt: serverTimestamp(),
+        });
+      }
+      await photoBatch.commit();
+    }
+  } catch (err) {
+    logFirestoreError(err, OperationType.WRITE, `repairTracking/${newHash}/photos`);
+  }
+
+  return {
+    trackingToken: newToken,
+    trackingTokenHash: newHash,
+    trackingExpiresAt: expiresAtDate,
+    migrated: wasLegacy,
+  };
+}
+
 export async function deleteRepairOrder(
   repair: RepairOrder,
   actor: ActorContext
@@ -867,12 +1094,14 @@ export async function deleteRepairOrder(
   await deleteAllRepairPhotos(repair);
 
   const repairRef = doc(db, 'repairs', repair.id);
-  const trackingRef = doc(db, 'repairTracking', repair.trackingToken);
+  const trackingDocId = getRepairTrackingDocId(repair);
   const auditRef = doc(collection(db, 'auditLogs'));
   const batch = writeBatch(db);
 
   batch.delete(repairRef);
-  batch.delete(trackingRef);
+  if (isValidTrackingTokenSyntax(trackingDocId)) {
+    batch.delete(doc(db, 'repairTracking', trackingDocId));
+  }
   batch.set(
     auditRef,
     buildAuditPayload(

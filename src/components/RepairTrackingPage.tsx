@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   Camera,
   Check,
@@ -9,14 +9,14 @@ import {
   MessageCircle,
   Minus,
   PackageCheck,
+  RefreshCw,
   ShieldCheck,
-  Smartphone,
   Wrench,
   X,
   XCircle,
   ZoomIn,
 } from 'lucide-react';
-import { doc, onSnapshot } from 'firebase/firestore';
+import { doc, getDoc } from 'firebase/firestore';
 import { db } from '../firebase';
 import type { RepairPhotoStage, RepairStatus, RepairTrackingPublic } from '../types';
 import {
@@ -27,8 +27,8 @@ import {
   REPAIR_STATUS_LABELS,
 } from '../utils/formatters';
 import {
+  fetchPublicRepairPhotos,
   REPAIR_PHOTO_STAGE_LABELS,
-  subscribePublicRepairPhotos,
 } from '../services/repairPhotoService';
 import {
   CHECKLIST_STATE_FULL_LABELS,
@@ -39,6 +39,13 @@ import {
   getEffectiveWarrantyTerms,
   getRepairWarrantyDetails,
 } from '../utils/repairWarrantyPdf';
+import {
+  hashTrackingToken,
+  isTrackingAccessAllowed,
+  isValidTrackingTokenSyntax,
+} from '../utils/trackingSecurity';
+import { BrandLogo } from './BrandLogo';
+import { NeutralLinkPage } from './NeutralLinkPage';
 import { RepairStatusBadge } from './RepairStatusBadge';
 
 const TRACKING_STEPS: { status: RepairStatus; label: string }[] = [
@@ -116,64 +123,105 @@ export function RepairTrackingPage({ trackingToken }: RepairTrackingPageProps) {
     dataUrl: string;
   } | null>(null);
   const [loading, setLoading] = useState(true);
-  const [notFound, setNotFound] = useState(false);
-  const [loadError, setLoadError] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [unavailable, setUnavailable] = useState(false);
 
-  const isTokenSyntaxValid = /^[a-zA-Z0-9_-]{24,96}$/.test(trackingToken);
+  const isTokenSyntaxValid = isValidTrackingTokenSyntax(trackingToken);
+
+  const loadTracking = useCallback(
+    async (isManualRefresh = false) => {
+      if (!isTokenSyntaxValid) {
+        setLoading(false);
+        setUnavailable(true);
+        return;
+      }
+
+      if (isManualRefresh) {
+        setRefreshing(true);
+      } else {
+        setLoading(true);
+      }
+      setUnavailable(false);
+
+      try {
+        // 1. Primary v2 lookup: SHA-256 hash of raw token
+        const tokenHash = await hashTrackingToken(trackingToken);
+        let resolvedDocId: string | null = null;
+        let resolvedData: RepairTrackingPublic | null = null;
+
+        try {
+          const hashedSnap = await getDoc(doc(db, 'repairTracking', tokenHash));
+          if (hashedSnap.exists()) {
+            resolvedDocId = tokenHash;
+            resolvedData = hashedSnap.data() as RepairTrackingPublic;
+          }
+        } catch (err) {
+          const code = (err as { code?: string })?.code;
+          if (code === 'permission-denied') {
+            // Revoked or expired v2 document — stop immediately without fallback
+            setData(null);
+            setPhotos([]);
+            setUnavailable(true);
+            return;
+          }
+          throw err;
+        }
+
+        // 2. Transitional legacy v1 fallback (existing links sent prior to hashing)
+        if (!resolvedData) {
+          try {
+            const legacySnap = await getDoc(doc(db, 'repairTracking', trackingToken));
+            if (legacySnap.exists()) {
+              resolvedDocId = trackingToken;
+              resolvedData = legacySnap.data() as RepairTrackingPublic;
+            }
+          } catch (err) {
+            const code = (err as { code?: string })?.code;
+            if (code === 'permission-denied') {
+              setData(null);
+              setPhotos([]);
+              setUnavailable(true);
+              return;
+            }
+            throw err;
+          }
+        }
+
+        if (!resolvedData || !resolvedDocId || !isTrackingAccessAllowed(resolvedData)) {
+          setData(null);
+          setPhotos([]);
+          setUnavailable(true);
+          return;
+        }
+
+        setData(resolvedData);
+        setUnavailable(false);
+        document.title = `${resolvedData.orderCode} · ${REPAIR_STATUS_LABELS[resolvedData.status]} — ${resolvedData.storeName}`;
+
+        const loadedPhotos = await fetchPublicRepairPhotos(resolvedDocId);
+        setPhotos(loadedPhotos);
+      } catch {
+        setData(null);
+        setPhotos([]);
+        setUnavailable(true);
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [trackingToken, isTokenSyntaxValid]
+  );
 
   useEffect(() => {
     document.title = 'Acompanhamento de Reparo — Lucca Cell';
-
-    if (!isTokenSyntaxValid) {
-      setLoading(false);
-      setNotFound(true);
-      return;
-    }
-
-    setLoading(true);
-    setNotFound(false);
-    setLoadError(false);
-
-    const ref = doc(db, 'repairTracking', trackingToken);
-    const unsub = onSnapshot(
-      ref,
-      (snap) => {
-        if (!snap.exists()) {
-          setData(null);
-          setNotFound(true);
-        } else {
-          const next = snap.data() as RepairTrackingPublic;
-          setData(next);
-          setNotFound(false);
-          document.title = `${next.orderCode} · ${REPAIR_STATUS_LABELS[next.status]} — ${next.storeName}`;
-        }
-        setLoading(false);
-      },
-      (err) => {
-        if (err.code === 'permission-denied') {
-          setNotFound(true);
-        } else {
-          setLoadError(true);
-        }
-        setLoading(false);
-      }
-    );
-
-    const unsubPhotos = subscribePublicRepairPhotos(trackingToken, (list) => {
-      setPhotos(list);
-    });
-
-    return () => {
-      unsub();
-      unsubPhotos();
-    };
-  }, [trackingToken, isTokenSyntaxValid]);
+    void loadTracking(false);
+  }, [loadTracking]);
 
   if (loading) {
     return (
       <div className="min-h-dvh bg-[#09090B] text-white flex flex-col items-center justify-center gap-4 px-4">
-        <div className="w-14 h-14 rounded-2xl bg-[#121216] border border-[#26262E] flex items-center justify-center text-[#D4AF37]">
-          <Wrench className="w-6 h-6" />
+        <div className="w-16 h-16 rounded-2xl bg-[#121216] border border-[#26262E] flex items-center justify-center">
+          <BrandLogo size={38} />
         </div>
         <p className="text-sm text-zinc-400">Carregando status do seu aparelho...</p>
         <div className="flex items-center gap-1.5">
@@ -185,29 +233,8 @@ export function RepairTrackingPage({ trackingToken }: RepairTrackingPageProps) {
     );
   }
 
-  if (notFound || loadError || !data) {
-    return (
-      <div className="min-h-dvh bg-[#09090B] text-white flex items-center justify-center px-4 py-12">
-        <div className="w-full max-w-md rounded-2xl bg-[#121216] border border-[#26262E] p-7 text-center space-y-4">
-          <div className="w-14 h-14 mx-auto rounded-2xl bg-red-500/10 border border-red-500/30 flex items-center justify-center text-red-300">
-            <XCircle className="w-7 h-7" />
-          </div>
-          <div className="space-y-1.5">
-            <h1 className="font-display text-xl font-bold text-white">
-              {loadError ? 'Não foi possível carregar agora' : 'Link de acompanhamento inválido'}
-            </h1>
-            <p className="text-sm text-zinc-400 leading-relaxed">
-              {loadError
-                ? 'Verifique sua conexão com a internet e tente abrir o link novamente em instantes.'
-                : 'Esta ordem de serviço não foi encontrada ou o link expirou. Solicite um novo link diretamente à loja.'}
-            </p>
-          </div>
-          <p className="text-[11px] text-zinc-500 pt-2 border-t border-[#26262E]">
-            Página exclusiva de acompanhamento • Somente leitura
-          </p>
-        </div>
-      </div>
-    );
+  if (unavailable || !data) {
+    return <NeutralLinkPage />;
   }
 
   const currentStep = getStepIndex(data.status);
@@ -240,17 +267,29 @@ export function RepairTrackingPage({ trackingToken }: RepairTrackingPageProps) {
       <header className="border-b border-[#26262E] bg-[#0D0D11]/90 backdrop-blur-md">
         <div className="max-w-xl mx-auto px-4 py-4 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-[#D4AF37]/15 border border-[#D4AF37]/30 flex items-center justify-center text-[#D4AF37] shrink-0">
-              <Smartphone className="w-4 h-4" />
+            <div className="w-10 h-10 rounded-xl bg-[#16161C] border border-[#26262E] flex items-center justify-center shrink-0">
+              <BrandLogo size={24} />
             </div>
             <div className="min-w-0">
               <BrandWordmark name={data.storeName || 'Lucca Cell'} />
               <p className="text-[11px] text-zinc-400">Acompanhamento de Reparo</p>
             </div>
           </div>
-          <span className="px-2.5 py-1 rounded-lg bg-[#1A1A20] border border-[#26262E] text-xs font-mono-tabular font-semibold text-[#D4AF37] shrink-0">
-            {data.orderCode}
-          </span>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => void loadTracking(true)}
+              disabled={refreshing}
+              aria-label="Atualizar status"
+              title="Atualizar status"
+              className="w-9 h-9 rounded-lg bg-[#1A1A20] hover:bg-[#24242E] border border-[#26262E] text-zinc-300 hover:text-white flex items-center justify-center transition-colors disabled:opacity-60"
+            >
+              <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin text-[#D4AF37]' : ''}`} />
+            </button>
+            <span className="px-2.5 py-1 rounded-lg bg-[#1A1A20] border border-[#26262E] text-xs font-mono-tabular font-semibold text-[#D4AF37]">
+              {data.orderCode}
+            </span>
+          </div>
         </div>
       </header>
 
@@ -706,7 +745,7 @@ export function RepairTrackingPage({ trackingToken }: RepairTrackingPageProps) {
 
       <footer className="py-6 px-4 text-center">
         <p className="text-[11px] text-zinc-500">
-          Esta página é exclusiva para acompanhamento do seu reparo • Atualizada em tempo real
+          Página exclusiva de acompanhamento • Somente leitura • Toque no ícone de atualizar para consultar novidades
         </p>
       </footer>
 
