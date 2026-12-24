@@ -1,5 +1,18 @@
-import type { DeviceItem, LabelPresetId, LabelStyleId } from '../types';
-import { formatBRL, formatDeviceModelName, formatStorage, formatTitleName } from './formatters';
+import type {
+  CardFeeCalculationMode,
+  DeviceItem,
+  InstallmentRates,
+  LabelPresetId,
+  LabelStyleId,
+} from '../types';
+import {
+  calculateInstallment,
+  formatBRL,
+  formatDeviceModelName,
+  formatStorage,
+  formatTitleName,
+  getCardBrandRates,
+} from './formatters';
 import { encodeCode128B } from './barcode';
 
 export type { LabelStyleId, LabelPresetId };
@@ -12,6 +25,7 @@ export interface LabelStyleOption {
 
 export const LABEL_STYLES: LabelStyleOption[] = [
   { id: 'boutique', name: 'Boutique Tarja', subtitle: 'Moldura e topo preto' },
+  { id: 'boutique_elo', name: 'Boutique Elo 12x', subtitle: 'Tarja + 12x na Elo' },
   { id: 'vitrine', name: 'Vitrine Preço', subtitle: 'Valor em destaque' },
   { id: 'ficha', name: 'Ficha Técnica', subtitle: 'Grade de specs' },
   { id: 'minimal', name: 'Minimalista', subtitle: 'Limpo e clássico' },
@@ -84,6 +98,47 @@ export interface LabelRenderOptions {
   showBarcode: boolean;
   storeName?: string;
   labelPrefix?: string;
+  installmentRates?: InstallmentRates;
+  passCardFeeToCustomer?: boolean;
+  cardFeeCalculationMode?: CardFeeCalculationMode;
+}
+
+/**
+ * Computes the 12x Elo installment using the store's active card-fee table
+ * (InfinitePay Elo tier matched automatically from Visa/Mastercard rates).
+ */
+export function getElo12xLabelInfo(
+  price: number,
+  options: Pick<
+    LabelRenderOptions,
+    'installmentRates' | 'passCardFeeToCustomer' | 'cardFeeCalculationMode'
+  >
+): {
+  installmentValue: number;
+  totalWithFee: number;
+  roundedTotalFromInstallments: number;
+  ratePercent: number;
+  formattedValue: string;
+  formattedTotal: string;
+} {
+  const eloRates = getCardBrandRates(options.installmentRates, 'elo');
+  const calc = calculateInstallment(
+    price,
+    12,
+    eloRates,
+    options.passCardFeeToCustomer ?? true,
+    options.cardFeeCalculationMode || 'simple_markup'
+  );
+  // Alinha o total exibido a 12 × parcela arredondada para fechar exatamente nos centavos
+  const roundedTotalFromInstallments = Math.round(calc.installmentValue * 12 * 100) / 100;
+  return {
+    installmentValue: calc.installmentValue,
+    totalWithFee: calc.totalWithFee,
+    roundedTotalFromInstallments,
+    ratePercent: calc.ratePercent,
+    formattedValue: formatBRL(calc.installmentValue),
+    formattedTotal: formatBRL(roundedTotalFromInstallments),
+  };
 }
 
 export function getDeviceShortCode(device: DeviceItem, prefix = 'LC'): string {
@@ -129,10 +184,11 @@ function drawBarcode(
   maxWidth: number,
   barHeight: number,
   showCodeLabel: boolean,
-  codeFontSize: number
+  codeFontSize: number,
+  maxUnitWidth = 3.2
 ) {
   const { modules, totalUnits } = encodeCode128B(shortCode);
-  const barTotalW = Math.min(maxWidth, totalUnits * 3.2);
+  const barTotalW = Math.min(maxWidth, totalUnits * maxUnitWidth);
   const unitW = barTotalW / totalUnits;
   let curX = x + (maxWidth - barTotalW) / 2;
 
@@ -151,6 +207,54 @@ function drawBarcode(
     ctx.fillText(shortCode, x + maxWidth / 2, y + barHeight + 4);
     ctx.textAlign = 'left';
   }
+}
+
+const APPLE_BODY_PATH =
+  'M17.05 20.28c-.98.95-2.05.8-3.08.35-1.09-.46-2.09-.48-3.24 0-1.44.62-2.2.44-3.06-.35C2.79 15.25 3.51 7.59 9.05 7.31c1.35.07 2.29.74 3.08.8 1.18-.24 2.31-.93 3.57-.84 1.51.12 2.65.72 3.4 1.8-3.12 1.87-2.38 5.98.48 7.13-.57 1.5-1.31 2.99-2.54 4.09z';
+const APPLE_LEAF_PATH =
+  'M12.03 7.25c-.15-2.23 1.66-4.07 3.74-4.25.29 2.58-2.34 4.5-3.74 4.25z';
+
+function drawStoreEmblem(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  size: number
+) {
+  ctx.save();
+  ctx.translate(x, y);
+  const scale = size / 24;
+  ctx.scale(scale, scale);
+
+  // White apple silhouette + leaf
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fill(new Path2D(APPLE_BODY_PATH));
+  ctx.fill(new Path2D(APPLE_LEAF_PATH));
+
+  // Crisp black diagonal wrench cutout inside the apple
+  ctx.save();
+  ctx.translate(11.3, 14.3);
+  ctx.rotate((-38 * Math.PI) / 180);
+  ctx.strokeStyle = '#000000';
+  ctx.fillStyle = '#000000';
+  ctx.lineWidth = 2.0;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(-4.1, 0);
+  ctx.lineTo(3.2, 0);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(3.8, 0, 1.9, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#FFFFFF';
+  ctx.beginPath();
+  ctx.arc(4.8, 0, 0.95, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(-4.1, 0, 0.75, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  ctx.restore();
 }
 
 export function renderLabelToCanvas(
@@ -182,10 +286,18 @@ export function renderLabelToCanvas(
   const shortCode = getDeviceShortCode(device, options.labelPrefix);
   const storeHeading = (options.storeName || 'LUCCA CELL').trim().toUpperCase() || 'LUCCA CELL';
   const isMiniBox = !preset.compact && preset.widthMm <= 35;
+  const eloInfo = getElo12xLabelInfo(device.price, options);
+  const eloLineShort = `12x de ${eloInfo.formattedValue}`;
+  const eloTotalLine = `Total no cartão: ${eloInfo.formattedTotal}`;
 
   // 1. Compact strip layout (D11 / D110: 40x12mm or 50x15mm)
   if (preset.compact) {
-    const frameInset = options.styleId === 'boutique' || options.styleId === 'ficha' ? 6 : 0;
+    const frameInset =
+      options.styleId === 'boutique' ||
+      options.styleId === 'boutique_elo' ||
+      options.styleId === 'ficha'
+        ? 6
+        : 0;
     if (frameInset > 0) {
       ctx.lineWidth = 3;
       drawRoundedRect(ctx, frameInset, frameInset, width - frameInset * 2, height - frameInset * 2, 10);
@@ -197,7 +309,12 @@ export function renderLabelToCanvas(
     const headerSize = Math.round(height * 0.21);
     const specSize = Math.round(height * 0.165);
 
-    const rightText = options.showPrice ? priceText : conditionText;
+    const rightText =
+      options.showPrice
+        ? options.styleId === 'boutique_elo'
+          ? `${eloLineShort} ELO`
+          : priceText
+        : conditionText;
     ctx.font = `800 ${headerSize}px "JetBrains Mono", monospace`;
     const rightWidth = ctx.measureText(rightText).width;
 
@@ -230,7 +347,9 @@ export function renderLabelToCanvas(
     const secondY = pad * 0.65 + headerSize + Math.round(height * 0.09);
     ctx.font = `600 ${specSize}px "DM Sans", Arial, sans-serif`;
     const compactSub = options.showPrice
-      ? `${specsText} · ${conditionText}`
+      ? options.styleId === 'boutique_elo'
+        ? `${priceText} à vista · ${eloTotalLine}`
+        : `${specsText} · ${conditionText}`
       : `${specsText} · ${shortCode}`;
     ctx.fillText(fitText(ctx, compactSub, innerW), pad, secondY);
 
@@ -242,12 +361,13 @@ export function renderLabelToCanvas(
     return canvas;
   }
 
-  // 2. Boutique Tarja Style (Full-width black top banner + crisp outer frame)
-  if (options.styleId === 'boutique') {
-    const outer = isMiniBox ? 8 : 12;
-    const radius = isMiniBox ? 14 : 18;
-    const headerH = Math.round(height * 0.19);
-    const padX = outer + (isMiniBox ? 12 : 18);
+  // 2. Boutique Tarja & Boutique Elo 12x Style (Full-width black top banner + crisp outer frame)
+  if (options.styleId === 'boutique' || options.styleId === 'boutique_elo') {
+    const isEloMode = options.styleId === 'boutique_elo';
+    const outer = isMiniBox ? 6 : 10;
+    const radius = isMiniBox ? 12 : 16;
+    const headerH = Math.round(height * (isEloMode ? 0.185 : 0.19));
+    const padX = outer + (isMiniBox ? 10 : 18);
     const innerW = width - padX * 2;
 
     // Outer frame
@@ -263,37 +383,117 @@ export function renderLabelToCanvas(
     ctx.fillRect(outer, outer, width - outer * 2, headerH);
     ctx.restore();
 
-    // Header text in white
+    // Header text in white (with white Apple+wrench emblem on boutique_elo)
     ctx.fillStyle = '#FFFFFF';
-    const headerFont = Math.round(headerH * 0.54);
+    const headerFont = Math.round(headerH * 0.52);
     ctx.font = `800 ${headerFont}px "Plus Jakarta Sans", Arial, sans-serif`;
     ctx.textBaseline = 'middle';
-    ctx.fillText(options.showStore ? storeHeading : shortCode, padX, outer + headerH / 2 + 1);
+    let headingX = padX;
+    if (isEloMode && options.showStore) {
+      const emblemSize = Math.round(headerH * 0.66);
+      drawStoreEmblem(ctx, padX - 2, outer + (headerH - emblemSize) / 2, emblemSize);
+      headingX = padX + emblemSize + Math.round(headerH * 0.14);
+    }
+    ctx.fillText(options.showStore ? storeHeading : shortCode, headingX, outer + headerH / 2 + 1);
 
-    const tagFont = Math.round(headerH * 0.48);
+    const tagFont = Math.round(headerH * 0.45);
     ctx.font = `700 ${tagFont}px "DM Sans", Arial, sans-serif`;
     ctx.textAlign = 'right';
     ctx.fillText(conditionText, width - padX, outer + headerH / 2 + 1);
     ctx.textAlign = 'left';
     ctx.fillStyle = '#000000';
 
-    let y = outer + headerH + Math.round(height * 0.045);
+    let y = outer + headerH + Math.round(height * (isEloMode ? 0.032 : 0.042));
 
     // Model
-    const modelFont = Math.round(height * 0.13);
+    const modelFont = Math.round(height * (isEloMode ? 0.118 : 0.13));
     ctx.font = `800 ${modelFont}px "Plus Jakarta Sans", Arial, sans-serif`;
     ctx.textBaseline = 'top';
     ctx.fillText(fitText(ctx, formattedModel, innerW), padX, y);
-    y += modelFont + Math.round(height * 0.025);
+    y += modelFont + Math.round(height * (isEloMode ? 0.014 : 0.022));
 
     // Specs
-    const specsFont = Math.round(height * 0.085);
-    ctx.font = `600 ${specsFont}px "DM Sans", Arial, sans-serif`;
-    ctx.fillText(fitText(ctx, specsText, innerW), padX, y);
-    y += specsFont + Math.round(height * 0.035);
+    const specsDisplay = isEloMode
+      ? `${formatStorage(device.storageGb)} · ${formattedColor} · Bat. ${device.batteryHealth}%`
+      : specsText;
+    const specsFont = Math.round(height * (isEloMode ? 0.068 : 0.085));
+    ctx.font = `500 ${specsFont}px "DM Sans", Arial, sans-serif`;
+    ctx.fillText(fitText(ctx, specsDisplay, innerW), padX, y);
+    y += specsFont + Math.round(height * (isEloMode ? 0.028 : 0.035));
 
     // Price row
-    if (options.showPrice) {
+    if (options.showPrice && isEloMode) {
+      const subFont = Math.round(height * 0.048);
+      const cashFont = Math.round(height * 0.112);
+      const cashLineGap = Math.round(height * 0.012);
+      const cashBlockH = subFont + cashLineGap + cashFont;
+
+      const badgeLabelFont = Math.round(height * 0.044);
+      const badgeValFont = Math.round(height * 0.09);
+      const badgePadY = isMiniBox ? 6 : 10;
+      const badgeLineGap = isMiniBox ? 3 : 6;
+      const badgeH = Math.max(
+        cashBlockH + (isMiniBox ? 4 : 6),
+        badgePadY * 2 + badgeLabelFont + badgeLineGap + badgeValFont
+      );
+
+      ctx.font = `800 ${cashFont}px "Plus Jakarta Sans", Arial, sans-serif`;
+      const cashW = ctx.measureText(priceText).width;
+      const minGap = isMiniBox ? 10 : 18;
+      const badgeMaxW = Math.max(115, innerW - cashW - minGap);
+
+      ctx.font = `700 ${badgeLabelFont}px "DM Sans", Arial, sans-serif`;
+      const labelNeedW = ctx.measureText('CARTÃO ELO · 12X').width + (isMiniBox ? 18 : 34);
+      ctx.font = `800 ${badgeValFont}px "Plus Jakarta Sans", Arial, sans-serif`;
+      const valNeedW = ctx.measureText(eloInfo.formattedValue).width + (isMiniBox ? 18 : 36);
+      const badgeW = Math.min(
+        badgeMaxW,
+        Math.max(labelNeedW, valNeedW, Math.round(innerW * 0.42))
+      );
+      const badgeX = width - padX - badgeW;
+
+      // Left column: "À VISTA" ABOVE cash price
+      const cashY = y + Math.max(0, Math.round((badgeH - cashBlockH) / 2));
+      ctx.textBaseline = 'top';
+      ctx.fillStyle = '#000000';
+      ctx.font = `700 ${subFont}px "DM Sans", Arial, sans-serif`;
+      ctx.fillText('À VISTA', padX, cashY);
+      ctx.font = `800 ${cashFont}px "Plus Jakarta Sans", Arial, sans-serif`;
+      ctx.fillText(
+        fitText(ctx, priceText, Math.max(80, badgeX - padX - minGap)),
+        padX,
+        cashY + subFont + cashLineGap
+      );
+
+      // Right column: crisp rounded black badge with 2 lines
+      ctx.fillStyle = '#000000';
+      drawRoundedRect(ctx, badgeX, y, badgeW, badgeH, isMiniBox ? 8 : 14);
+      ctx.fill();
+
+      ctx.fillStyle = '#FFFFFF';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'top';
+      const innerContentH = badgeLabelFont + badgeLineGap + badgeValFont;
+      const badgeTextTop = y + Math.round((badgeH - innerContentH) / 2);
+      ctx.font = `700 ${badgeLabelFont}px "DM Sans", Arial, sans-serif`;
+      ctx.fillText('CARTÃO ELO · 12X', badgeX + badgeW / 2, badgeTextTop);
+      ctx.font = `800 ${badgeValFont}px "Plus Jakarta Sans", Arial, sans-serif`;
+      ctx.fillText(
+        fitText(ctx, eloInfo.formattedValue, badgeW - (isMiniBox ? 10 : 18)),
+        badgeX + badgeW / 2,
+        badgeTextTop + badgeLabelFont + badgeLineGap
+      );
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#000000';
+
+      y += badgeH + Math.round(height * 0.02);
+
+      // Full-width "Total no cartão: R$ X" line directly above barcode
+      const totalFont = Math.round(height * 0.068);
+      ctx.font = `600 ${totalFont}px "DM Sans", Arial, sans-serif`;
+      ctx.fillText(fitText(ctx, eloTotalLine, innerW), padX, y);
+      y += totalFont + Math.round(height * 0.018);
+    } else if (options.showPrice) {
       const priceFont = Math.round(height * 0.14);
       ctx.font = `800 ${priceFont}px "JetBrains Mono", monospace`;
       ctx.fillText(priceText, padX, y);
@@ -317,10 +517,10 @@ export function renderLabelToCanvas(
     }
 
     if (options.showBarcode) {
-      const codeFont = Math.round(height * 0.066);
-      const bottomLimit = height - outer - (isMiniBox ? 8 : 12);
-      const barcodeH = Math.max(isMiniBox ? 24 : 34, bottomLimit - y - codeFont - 4);
-      drawBarcode(ctx, shortCode, padX, y, innerW, barcodeH, true, codeFont);
+      const codeFont = Math.round(height * (isEloMode ? 0.054 : 0.066));
+      const bottomLimit = height - outer - (isMiniBox ? 5 : 9);
+      const barcodeH = Math.max(isMiniBox ? 18 : 28, bottomLimit - y - codeFont - 4);
+      drawBarcode(ctx, shortCode, padX, y, innerW, barcodeH, true, codeFont, isEloMode ? 5.6 : 3.2);
     }
     return canvas;
   }
@@ -596,11 +796,17 @@ export interface ThermalPrintRenderOptions extends LabelRenderOptions {
   flip180?: boolean;
   /** Luminance cutoff (0–255) for crisp 1-bit thermal dots. Default: 170. */
   threshold?: number;
+  /** Inner artwork scale (0.65–1.0). Default: 0.86 (smaller & centered with quiet margin). */
+  contentScale?: number;
+  /** Horizontal offset in millimeters (-5 to +5). Default: 0. */
+  offsetXmm?: number;
+  /** Vertical offset in millimeters (-5 to +5). Default: 0. */
+  offsetYmm?: number;
 }
 
 /**
  * Generates a 1-bit monochrome canvas scaled to the exact thermal printhead
- * resolution so text and Code128 barcodes stay sharp without gray dithering.
+ * resolution, centered with safe margins so text and borders never clip.
  */
 export function renderLabelForThermalPrint(
   device: DeviceItem,
@@ -627,11 +833,29 @@ export function renderLabelForThermalPrint(
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
 
+  const safeScale =
+    typeof options.contentScale === 'number' && Number.isFinite(options.contentScale)
+      ? Math.max(0.65, Math.min(1, options.contentScale))
+      : 0.86;
+  const offsetXpx =
+    (typeof options.offsetXmm === 'number' && Number.isFinite(options.offsetXmm)
+      ? Math.max(-5, Math.min(5, options.offsetXmm))
+      : 0) * pxPerMm;
+  const offsetYpx =
+    (typeof options.offsetYmm === 'number' && Number.isFinite(options.offsetYmm)
+      ? Math.max(-5, Math.min(5, options.offsetYmm))
+      : 0) * pxPerMm;
+
+  const drawW = Math.round(targetW * safeScale);
+  const drawH = Math.round(targetH * safeScale);
+  const drawX = Math.round((targetW - drawW) / 2 + offsetXpx);
+  const drawY = Math.round((targetH - drawH) / 2 + offsetYpx);
+
   if (options.flip180) {
     ctx.translate(targetW, targetH);
     ctx.rotate(Math.PI);
   }
-  ctx.drawImage(highRes, 0, 0, targetW, targetH);
+  ctx.drawImage(highRes, drawX, drawY, drawW, drawH);
   if (options.flip180) {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
   }

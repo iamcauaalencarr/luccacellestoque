@@ -93,36 +93,64 @@ export function getCardBrandRates(
   baseRates: InstallmentRates | undefined,
   brand: 'visa' | 'elo'
 ): InstallmentRates {
-  const visaRates = baseRates || DEFAULT_INSTALLMENT_RATES;
-  if (brand === 'visa') return visaRates;
+  const activeRates = baseRates || DEFAULT_INSTALLMENT_RATES;
+  const currentRate1 = Number(activeRates['1'] ?? 0);
+  const currentRate12 = Number(activeRates['12'] ?? 0);
 
-  // Localiza a faixa correspondente na tabela da InfinitePay (comparando 12x e 1x)
-  const currentRate12 = Number(visaRates['12'] ?? 12.4);
-  let bestTierIdx = 0;
-  let minDiff = 999;
+  if (currentRate1 === 0 && currentRate12 === 0) {
+    return activeRates;
+  }
+
+  // Compara com as 4 faixas oficiais Visa/MC (0..3) e as 4 faixas Elo (4..7)
+  // usando 1x + 12x para distinguir corretamente mesmo se a loja salvou um preset Elo.
+  let bestVisaIdx = 0;
+  let minVisaDiff = Number.POSITIVE_INFINITY;
+  let bestEloIdx = 4;
+  let minEloDiff = Number.POSITIVE_INFINITY;
 
   for (let i = 0; i < 4; i++) {
-    const diff = Math.abs(currentRate12 - INFINITEPAY_PRESETS[i].installmentRates['12']);
-    if (diff < minDiff) {
-      minDiff = diff;
-      bestTierIdx = i;
+    const visaPreset = INFINITEPAY_PRESETS[i].installmentRates;
+    const visaDiff =
+      Math.abs(currentRate1 - visaPreset['1']) + Math.abs(currentRate12 - visaPreset['12']);
+    if (visaDiff < minVisaDiff) {
+      minVisaDiff = visaDiff;
+      bestVisaIdx = i;
+    }
+
+    const eloPreset = INFINITEPAY_PRESETS[i + 4].installmentRates;
+    const eloDiff =
+      Math.abs(currentRate1 - eloPreset['1']) + Math.abs(currentRate12 - eloPreset['12']);
+    if (eloDiff < minEloDiff) {
+      minEloDiff = eloDiff;
+      bestEloIdx = i + 4;
     }
   }
 
-  // Se a taxa for muito próxima de um tier oficial da InfinitePay (diferença <= 0.6%)
-  if (minDiff <= 0.6 && INFINITEPAY_PRESETS[bestTierIdx + 4]) {
-    return INFINITEPAY_PRESETS[bestTierIdx + 4].installmentRates;
+  // Se a tabela salva corresponde a um preset Elo oficial da InfinitePay
+  if (minEloDiff <= 0.6 && minEloDiff < minVisaDiff) {
+    return brand === 'elo'
+      ? INFINITEPAY_PRESETS[bestEloIdx].installmentRates
+      : INFINITEPAY_PRESETS[bestEloIdx - 4].installmentRates;
   }
 
-  // Se for uma taxa personalizada manual, calcula proporcional com o diferencial da Elo
+  // Se a tabela salva corresponde a um preset Visa/MC oficial da InfinitePay
+  if (minVisaDiff <= 0.6) {
+    return brand === 'visa'
+      ? activeRates
+      : INFINITEPAY_PRESETS[bestVisaIdx + 4].installmentRates;
+  }
+
+  // Taxa manual personalizada
+  if (brand === 'visa') return activeRates;
+
   const eloRates: Partial<InstallmentRates> = {};
-  const refVisa = INFINITEPAY_PRESETS[bestTierIdx].installmentRates;
-  const refElo = INFINITEPAY_PRESETS[bestTierIdx + 4].installmentRates;
+  const refVisa = INFINITEPAY_PRESETS[bestVisaIdx].installmentRates;
+  const refElo = INFINITEPAY_PRESETS[bestVisaIdx + 4].installmentRates;
 
   for (let i = 1; i <= 12; i++) {
     const k = String(i) as InstallmentCountKey;
     const diff = (refElo[k] ?? 0) - (refVisa[k] ?? 0);
-    const current = Number(visaRates[k] ?? refVisa[k] ?? 0);
+    const current = Number(activeRates[k] ?? refVisa[k] ?? 0);
     eloRates[k] = Math.round((current + diff) * 100) / 100;
   }
 

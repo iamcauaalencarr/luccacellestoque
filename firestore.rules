@@ -311,7 +311,7 @@ service cloud.firestore {
 
     function isValidRepairTracking(data) {
       return data.keys().hasAll(['orderCode', 'customerFirstName', 'deviceModel', 'problemSummary', 'status', 'storeName', 'timeline', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['orderCode', 'customerFirstName', 'deviceModel', 'deviceStorageGb', 'deviceColor', 'problemSummary', 'publicNotes', 'status', 'estimatedPrice', 'finalPrice', 'warrantyDays', 'estimatedReadyLabel', 'storeName', 'storePhone', 'storeAddress', 'timeline', 'entryChecklist', 'exitChecklist', 'entryChecklistNote', 'exitChecklistNote', 'createdAt', 'updatedAt', 'readyAt', 'deliveredAt'])
+        && data.keys().hasOnly(['orderCode', 'customerFirstName', 'deviceModel', 'deviceStorageGb', 'deviceColor', 'problemSummary', 'publicNotes', 'status', 'estimatedPrice', 'finalPrice', 'warrantyDays', 'warrantyTerms', 'estimatedReadyLabel', 'storeName', 'storePhone', 'storeAddress', 'timeline', 'entryChecklist', 'exitChecklist', 'entryChecklistNote', 'exitChecklistNote', 'createdAt', 'updatedAt', 'readyAt', 'deliveredAt'])
         && data.orderCode is string && data.orderCode.size() >= 3 && data.orderCode.size() <= 20
         && data.customerFirstName is string && data.customerFirstName.size() >= 1 && data.customerFirstName.size() <= 40
         && data.deviceModel is string && data.deviceModel.size() >= 2 && data.deviceModel.size() <= 80
@@ -323,6 +323,7 @@ service cloud.firestore {
         && (!('estimatedPrice' in data) || ((data.estimatedPrice is int || data.estimatedPrice is float) && data.estimatedPrice >= 0 && data.estimatedPrice <= 500000))
         && (!('finalPrice' in data) || ((data.finalPrice is int || data.finalPrice is float) && data.finalPrice >= 0 && data.finalPrice <= 500000))
         && (!('warrantyDays' in data) || (data.warrantyDays is int && data.warrantyDays >= 0 && data.warrantyDays <= 1095))
+        && (!('warrantyTerms' in data) || (data.warrantyTerms is string && data.warrantyTerms.size() <= 240))
         && (!('estimatedReadyLabel' in data) || (data.estimatedReadyLabel is string && data.estimatedReadyLabel.size() <= 60))
         && data.storeName is string && data.storeName.size() >= 2 && data.storeName.size() <= 40
         && (!('storePhone' in data) || (data.storePhone is string && data.storePhone.size() <= 30))
@@ -336,6 +337,72 @@ service cloud.firestore {
         && data.updatedAt is timestamp
         && (!('readyAt' in data) || data.readyAt is timestamp)
         && (!('deliveredAt' in data) || data.deliveredAt is timestamp);
+    }
+
+    function isValidRepairPatch(data, prev) {
+      let changed = data.diff(prev).affectedKeys();
+      return changed.hasOnly([
+          'customerName', 'customerPhone', 'deviceModel', 'deviceStorageGb', 'deviceColor',
+          'imei', 'problemDescription', 'publicNotes', 'internalNotes', 'status',
+          'estimatedPrice', 'finalPrice', 'warrantyDays', 'estimatedReadyLabel',
+          'timeline', 'entryChecklist', 'exitChecklist', 'entryChecklistNote',
+          'exitChecklistNote', 'shareChecklist', 'readyAt', 'deliveredAt', 'updatedAt'
+        ])
+        && (!changed.hasAny(['customerName']) || (data.customerName is string && data.customerName.size() >= 2 && data.customerName.size() <= 80))
+        && (!changed.hasAny(['customerPhone']) || (data.customerPhone is string && data.customerPhone.size() >= 8 && data.customerPhone.size() <= 30))
+        && (!changed.hasAny(['deviceModel']) || (data.deviceModel is string && data.deviceModel.size() >= 2 && data.deviceModel.size() <= 80))
+        && (!changed.hasAny(['deviceStorageGb']) || !('deviceStorageGb' in data) || (data.deviceStorageGb is int && data.deviceStorageGb >= 16 && data.deviceStorageGb <= 4096))
+        && (!changed.hasAny(['deviceColor']) || !('deviceColor' in data) || (data.deviceColor is string && data.deviceColor.size() >= 2 && data.deviceColor.size() <= 40))
+        && (!changed.hasAny(['imei']) || !('imei' in data) || (data.imei is string && data.imei.size() <= 32))
+        && (!changed.hasAny(['problemDescription']) || (data.problemDescription is string && data.problemDescription.size() >= 3 && data.problemDescription.size() <= 400))
+        && (!changed.hasAny(['publicNotes']) || !('publicNotes' in data) || (data.publicNotes is string && data.publicNotes.size() <= 400))
+        && (!changed.hasAny(['internalNotes']) || !('internalNotes' in data) || (data.internalNotes is string && data.internalNotes.size() <= 400))
+        && (!changed.hasAny(['status']) || isValidRepairStatus(data.status))
+        && (!changed.hasAny(['estimatedPrice']) || !('estimatedPrice' in data) || ((data.estimatedPrice is int || data.estimatedPrice is float) && data.estimatedPrice >= 0 && data.estimatedPrice <= 500000))
+        && (!changed.hasAny(['finalPrice']) || !('finalPrice' in data) || ((data.finalPrice is int || data.finalPrice is float) && data.finalPrice >= 0 && data.finalPrice <= 500000))
+        && (!changed.hasAny(['warrantyDays']) || !('warrantyDays' in data) || (data.warrantyDays is int && data.warrantyDays >= 0 && data.warrantyDays <= 1095))
+        && (!changed.hasAny(['estimatedReadyLabel']) || !('estimatedReadyLabel' in data) || (data.estimatedReadyLabel is string && data.estimatedReadyLabel.size() <= 60))
+        && (!changed.hasAny(['timeline']) || isValidRepairTimeline(data.timeline))
+        && (!changed.hasAny(['entryChecklist']) || !('entryChecklist' in data) || isValidRepairChecklist(data.entryChecklist))
+        && (!changed.hasAny(['exitChecklist']) || !('exitChecklist' in data) || isValidRepairChecklist(data.exitChecklist))
+        && (!changed.hasAny(['entryChecklistNote']) || !('entryChecklistNote' in data) || (data.entryChecklistNote is string && data.entryChecklistNote.size() <= 200))
+        && (!changed.hasAny(['exitChecklistNote']) || !('exitChecklistNote' in data) || (data.exitChecklistNote is string && data.exitChecklistNote.size() <= 200))
+        && (!changed.hasAny(['shareChecklist']) || !('shareChecklist' in data) || data.shareChecklist is bool)
+        && (!changed.hasAny(['readyAt']) || !('readyAt' in data) || data.readyAt is timestamp)
+        && (!changed.hasAny(['deliveredAt']) || !('deliveredAt' in data) || data.deliveredAt is timestamp);
+    }
+
+    function isValidRepairTrackingPatch(data, prev) {
+      let changed = data.diff(prev).affectedKeys();
+      return changed.hasOnly([
+          'customerFirstName', 'deviceModel', 'deviceStorageGb', 'deviceColor',
+          'problemSummary', 'publicNotes', 'status', 'estimatedPrice', 'finalPrice',
+          'warrantyDays', 'warrantyTerms', 'estimatedReadyLabel', 'storeName', 'storePhone', 'storeAddress',
+          'timeline', 'entryChecklist', 'exitChecklist', 'entryChecklistNote',
+          'exitChecklistNote', 'readyAt', 'deliveredAt', 'updatedAt'
+        ])
+        && (!changed.hasAny(['customerFirstName']) || (data.customerFirstName is string && data.customerFirstName.size() >= 1 && data.customerFirstName.size() <= 40))
+        && (!changed.hasAny(['deviceModel']) || (data.deviceModel is string && data.deviceModel.size() >= 2 && data.deviceModel.size() <= 80))
+        && (!changed.hasAny(['deviceStorageGb']) || !('deviceStorageGb' in data) || (data.deviceStorageGb is int && data.deviceStorageGb >= 16 && data.deviceStorageGb <= 4096))
+        && (!changed.hasAny(['deviceColor']) || !('deviceColor' in data) || (data.deviceColor is string && data.deviceColor.size() >= 2 && data.deviceColor.size() <= 40))
+        && (!changed.hasAny(['problemSummary']) || (data.problemSummary is string && data.problemSummary.size() >= 3 && data.problemSummary.size() <= 400))
+        && (!changed.hasAny(['publicNotes']) || !('publicNotes' in data) || (data.publicNotes is string && data.publicNotes.size() <= 400))
+        && (!changed.hasAny(['status']) || isValidRepairStatus(data.status))
+        && (!changed.hasAny(['estimatedPrice']) || !('estimatedPrice' in data) || ((data.estimatedPrice is int || data.estimatedPrice is float) && data.estimatedPrice >= 0 && data.estimatedPrice <= 500000))
+        && (!changed.hasAny(['finalPrice']) || !('finalPrice' in data) || ((data.finalPrice is int || data.finalPrice is float) && data.finalPrice >= 0 && data.finalPrice <= 500000))
+        && (!changed.hasAny(['warrantyDays']) || !('warrantyDays' in data) || (data.warrantyDays is int && data.warrantyDays >= 0 && data.warrantyDays <= 1095))
+        && (!changed.hasAny(['warrantyTerms']) || !('warrantyTerms' in data) || (data.warrantyTerms is string && data.warrantyTerms.size() <= 240))
+        && (!changed.hasAny(['estimatedReadyLabel']) || !('estimatedReadyLabel' in data) || (data.estimatedReadyLabel is string && data.estimatedReadyLabel.size() <= 60))
+        && (!changed.hasAny(['storeName']) || (data.storeName is string && data.storeName.size() >= 2 && data.storeName.size() <= 40))
+        && (!changed.hasAny(['storePhone']) || !('storePhone' in data) || (data.storePhone is string && data.storePhone.size() <= 30))
+        && (!changed.hasAny(['storeAddress']) || !('storeAddress' in data) || (data.storeAddress is string && data.storeAddress.size() <= 120))
+        && (!changed.hasAny(['timeline']) || isValidRepairTimeline(data.timeline))
+        && (!changed.hasAny(['entryChecklist']) || !('entryChecklist' in data) || isValidRepairChecklist(data.entryChecklist))
+        && (!changed.hasAny(['exitChecklist']) || !('exitChecklist' in data) || isValidRepairChecklist(data.exitChecklist))
+        && (!changed.hasAny(['entryChecklistNote']) || !('entryChecklistNote' in data) || (data.entryChecklistNote is string && data.entryChecklistNote.size() <= 200))
+        && (!changed.hasAny(['exitChecklistNote']) || !('exitChecklistNote' in data) || (data.exitChecklistNote is string && data.exitChecklistNote.size() <= 200))
+        && (!changed.hasAny(['readyAt']) || !('readyAt' in data) || data.readyAt is timestamp)
+        && (!changed.hasAny(['deliveredAt']) || !('deliveredAt' in data) || data.deliveredAt is timestamp);
     }
 
     function isValidRepairPhotoStage(stage) {
@@ -483,7 +550,7 @@ service cloud.firestore {
         && (!('cardFeeCalculationMode' in data) || data.cardFeeCalculationMode in ['infinitepay_repasse', 'simple_markup'])
         && (!('installmentRates' in data) || isValidInstallmentRates(data.installmentRates))
         && data.defaultLabelPresetId in ['30x20', '50x30', '40x30', '60x40', '50x15', '40x12']
-        && data.defaultLabelStyleId in ['boutique', 'vitrine', 'ficha', 'minimal']
+        && data.defaultLabelStyleId in ['boutique', 'boutique_elo', 'vitrine', 'ficha', 'minimal']
         && data.labelShowStore is bool
         && data.labelShowPrice is bool
         && data.labelShowBarcode is bool
@@ -707,56 +774,7 @@ service cloud.firestore {
         && (!('trackingToken' in existing()) || incoming().trackingToken == existing().trackingToken)
         && (!('orderCode' in existing()) || incoming().orderCode == existing().orderCode)
         && incoming().updatedAt == request.time
-        && (
-          isValidRepairOrder(incoming())
-          || (
-            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'timeline', 'publicNotes', 'readyAt', 'deliveredAt', 'updatedAt'])
-            && isValidRepairStatus(incoming().status)
-            && isValidRepairTimeline(incoming().timeline)
-            && (!('publicNotes' in incoming()) || (incoming().publicNotes is string && incoming().publicNotes.size() <= 400))
-            && (!('readyAt' in incoming()) || incoming().readyAt is timestamp)
-            && (!('deliveredAt' in incoming()) || incoming().deliveredAt is timestamp)
-          )
-          || (
-            incoming().diff(existing()).affectedKeys().hasOnly(['entryChecklist', 'exitChecklist', 'entryChecklistNote', 'exitChecklistNote', 'shareChecklist', 'updatedAt'])
-            && (!('entryChecklist' in incoming()) || isValidRepairChecklist(incoming().entryChecklist))
-            && (!('exitChecklist' in incoming()) || isValidRepairChecklist(incoming().exitChecklist))
-            && (!('entryChecklistNote' in incoming()) || (incoming().entryChecklistNote is string && incoming().entryChecklistNote.size() <= 200))
-            && (!('exitChecklistNote' in incoming()) || (incoming().exitChecklistNote is string && incoming().exitChecklistNote.size() <= 200))
-            && (!('shareChecklist' in incoming()) || incoming().shareChecklist is bool)
-          )
-          || (
-            incoming().diff(existing()).affectedKeys().hasOnly([
-              'customerName', 'customerPhone', 'deviceModel', 'deviceStorageGb', 'deviceColor',
-              'imei', 'problemDescription', 'publicNotes', 'internalNotes', 'status',
-              'estimatedPrice', 'finalPrice', 'warrantyDays', 'estimatedReadyLabel',
-              'timeline', 'entryChecklist', 'exitChecklist', 'entryChecklistNote',
-              'exitChecklistNote', 'shareChecklist', 'readyAt', 'deliveredAt', 'updatedAt'
-            ])
-            && (!('customerName' in incoming()) || (incoming().customerName is string && incoming().customerName.size() >= 2 && incoming().customerName.size() <= 80))
-            && (!('customerPhone' in incoming()) || (incoming().customerPhone is string && incoming().customerPhone.size() >= 8 && incoming().customerPhone.size() <= 30))
-            && (!('deviceModel' in incoming()) || (incoming().deviceModel is string && incoming().deviceModel.size() >= 2 && incoming().deviceModel.size() <= 80))
-            && (!('deviceStorageGb' in incoming()) || (incoming().deviceStorageGb is int && incoming().deviceStorageGb >= 16 && incoming().deviceStorageGb <= 4096))
-            && (!('deviceColor' in incoming()) || (incoming().deviceColor is string && incoming().deviceColor.size() >= 2 && incoming().deviceColor.size() <= 40))
-            && (!('imei' in incoming()) || (incoming().imei is string && incoming().imei.size() <= 32))
-            && (!('problemDescription' in incoming()) || (incoming().problemDescription is string && incoming().problemDescription.size() >= 3 && incoming().problemDescription.size() <= 400))
-            && (!('publicNotes' in incoming()) || (incoming().publicNotes is string && incoming().publicNotes.size() <= 400))
-            && (!('internalNotes' in incoming()) || (incoming().internalNotes is string && incoming().internalNotes.size() <= 400))
-            && (!('status' in incoming()) || isValidRepairStatus(incoming().status))
-            && (!('estimatedPrice' in incoming()) || ((incoming().estimatedPrice is int || incoming().estimatedPrice is float) && incoming().estimatedPrice >= 0 && incoming().estimatedPrice <= 500000))
-            && (!('finalPrice' in incoming()) || ((incoming().finalPrice is int || incoming().finalPrice is float) && incoming().finalPrice >= 0 && incoming().finalPrice <= 500000))
-            && (!('warrantyDays' in incoming()) || (incoming().warrantyDays is int && incoming().warrantyDays >= 0 && incoming().warrantyDays <= 1095))
-            && (!('estimatedReadyLabel' in incoming()) || (incoming().estimatedReadyLabel is string && incoming().estimatedReadyLabel.size() <= 60))
-            && (!('timeline' in incoming()) || isValidRepairTimeline(incoming().timeline))
-            && (!('entryChecklist' in incoming()) || isValidRepairChecklist(incoming().entryChecklist))
-            && (!('exitChecklist' in incoming()) || isValidRepairChecklist(incoming().exitChecklist))
-            && (!('entryChecklistNote' in incoming()) || (incoming().entryChecklistNote is string && incoming().entryChecklistNote.size() <= 200))
-            && (!('exitChecklistNote' in incoming()) || (incoming().exitChecklistNote is string && incoming().exitChecklistNote.size() <= 200))
-            && (!('shareChecklist' in incoming()) || incoming().shareChecklist is bool)
-            && (!('readyAt' in incoming()) || incoming().readyAt is timestamp)
-            && (!('deliveredAt' in incoming()) || incoming().deliveredAt is timestamp)
-          )
-        );
+        && isValidRepairPatch(incoming(), existing());
       allow delete: if isValidId(repairId) && isAdmin();
 
       // 7a. Repair Condition Photos (Staff-Only Subcollection, Master Gate)
@@ -801,27 +819,7 @@ service cloud.firestore {
         && (!('orderCode' in existing()) || incoming().orderCode == existing().orderCode)
         && (!('createdAt' in existing()) || incoming().createdAt == existing().createdAt)
         && incoming().updatedAt == request.time
-        && (
-          isValidRepairTracking(incoming())
-          || (
-            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'timeline', 'publicNotes', 'storeName', 'storePhone', 'storeAddress', 'readyAt', 'deliveredAt', 'updatedAt'])
-            && isValidRepairStatus(incoming().status)
-            && isValidRepairTimeline(incoming().timeline)
-            && (!('publicNotes' in incoming()) || (incoming().publicNotes is string && incoming().publicNotes.size() <= 400))
-            && (!('storeName' in incoming()) || (incoming().storeName is string && incoming().storeName.size() >= 2 && incoming().storeName.size() <= 40))
-            && (!('storePhone' in incoming()) || (incoming().storePhone is string && incoming().storePhone.size() <= 30))
-            && (!('storeAddress' in incoming()) || (incoming().storeAddress is string && incoming().storeAddress.size() <= 120))
-            && (!('readyAt' in incoming()) || incoming().readyAt is timestamp)
-            && (!('deliveredAt' in incoming()) || incoming().deliveredAt is timestamp)
-          )
-          || (
-            incoming().diff(existing()).affectedKeys().hasOnly(['entryChecklist', 'exitChecklist', 'entryChecklistNote', 'exitChecklistNote', 'updatedAt'])
-            && (!('entryChecklist' in incoming()) || isValidRepairChecklist(incoming().entryChecklist))
-            && (!('exitChecklist' in incoming()) || isValidRepairChecklist(incoming().exitChecklist))
-            && (!('entryChecklistNote' in incoming()) || (incoming().entryChecklistNote is string && incoming().entryChecklistNote.size() <= 200))
-            && (!('exitChecklistNote' in incoming()) || (incoming().exitChecklistNote is string && incoming().exitChecklistNote.size() <= 200))
-          )
-        );
+        && isValidRepairTrackingPatch(incoming(), existing());
       allow delete: if isValidTrackingToken(trackingToken) && isAdmin();
 
       // 8a. Customer-Safe Repair Condition Photos (explicitly shared by staff only)

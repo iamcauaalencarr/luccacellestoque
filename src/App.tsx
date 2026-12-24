@@ -785,6 +785,7 @@ function MainShell() {
     <RepairFormSheet
       open={repairFormOpen}
       editingRepair={editingRepair}
+      devices={devices}
       settings={settings}
       onClose={() => {
         setRepairFormOpen(false);

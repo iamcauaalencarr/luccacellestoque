@@ -23,11 +23,11 @@ import {
 } from '../utils/formatters';
 import {
   getDeviceShortCode,
+  getElo12xLabelInfo,
   LABEL_STYLES,
   type LabelPreset,
   NIIMBOT_PRESETS,
   renderLabelForThermalPrint,
-  renderLabelToCanvas,
 } from '../utils/niimbotLabelCanvas';
 import {
   niimbotPrinter,
@@ -119,6 +119,21 @@ export function NiimbotLabelSheet({
   const shortCode = effectiveDevice ? getDeviceShortCode(effectiveDevice, settings.labelPrefix) : '';
   const barcodeData = useMemo(() => buildBarcodeData(shortCode), [shortCode]);
   const barcodeBars = barcodeData.bars;
+  const elo12xInfo = useMemo(() => {
+    if (!effectiveDevice) return null;
+    return getElo12xLabelInfo(effectiveDevice.price, {
+      installmentRates: settings.installmentRates,
+      passCardFeeToCustomer: settings.passCardFeeToCustomer,
+      cardFeeCalculationMode: settings.cardFeeCalculationMode,
+    });
+  }, [
+    effectiveDevice,
+    settings.installmentRates,
+    settings.passCardFeeToCustomer,
+    settings.cardFeeCalculationMode,
+  ]);
+  const elo12xFormatted = elo12xInfo?.formattedValue;
+  const elo12xTotalFormatted = elo12xInfo?.formattedTotal;
 
   if (!effectiveDevice) return null;
 
@@ -136,13 +151,20 @@ export function NiimbotLabelSheet({
 
   const handleDownloadPng = async () => {
     try {
-      const canvas = renderLabelToCanvas(effectiveDevice, preset, {
+      const canvas = renderLabelForThermalPrint(effectiveDevice, preset, {
         styleId,
         showStore,
         showPrice,
         showBarcode,
         storeName: settings.storeName,
         labelPrefix: settings.labelPrefix,
+        dpi: 300,
+        contentScale: prefs.contentScale,
+        offsetXmm: prefs.offsetXmm,
+        offsetYmm: prefs.offsetYmm,
+        installmentRates: settings.installmentRates,
+        passCardFeeToCustomer: settings.passCardFeeToCustomer,
+        cardFeeCalculationMode: settings.cardFeeCalculationMode,
       });
       const dataUrl = canvas.toDataURL('image/png');
       const link = document.createElement('a');
@@ -158,13 +180,20 @@ export function NiimbotLabelSheet({
 
   const handleShareToNiimbot = async () => {
     try {
-      const canvas = renderLabelToCanvas(effectiveDevice, preset, {
+      const canvas = renderLabelForThermalPrint(effectiveDevice, preset, {
         styleId,
         showStore,
         showPrice,
         showBarcode,
         storeName: settings.storeName,
         labelPrefix: settings.labelPrefix,
+        dpi: 300,
+        contentScale: prefs.contentScale,
+        offsetXmm: prefs.offsetXmm,
+        offsetYmm: prefs.offsetYmm,
+        installmentRates: settings.installmentRates,
+        passCardFeeToCustomer: settings.passCardFeeToCustomer,
+        cardFeeCalculationMode: settings.cardFeeCalculationMode,
       });
       const blob = await new Promise<Blob | null>((resolve) =>
         canvas.toBlob((b) => resolve(b), 'image/png')
@@ -244,6 +273,12 @@ export function NiimbotLabelSheet({
                 labelPrefix: settings.labelPrefix,
                 dpi,
                 flip180,
+                contentScale: prefs.contentScale,
+                offsetXmm: prefs.offsetXmm,
+                offsetYmm: prefs.offsetYmm,
+                installmentRates: settings.installmentRates,
+                passCardFeeToCustomer: settings.passCardFeeToCustomer,
+                cardFeeCalculationMode: settings.cardFeeCalculationMode,
               }),
           },
         ],
@@ -316,29 +351,37 @@ export function NiimbotLabelSheet({
         style={{
           width: `${preset.widthMm}mm`,
           height: `${preset.heightMm}mm`,
-          padding:
-            styleId === 'minimal'
-              ? preset.compact
-                ? '1.2mm 2mm'
-                : preset.widthMm <= 35
-                  ? '1.4mm 1.8mm'
-                  : '2.2mm 2.6mm'
-              : '0.8mm',
         }}
       >
-        <ThermalLabelMarkup
-          device={effectiveDevice}
-          preset={preset}
-          styleId={styleId}
-          storeHeading={storeHeading}
-          showStore={showStore}
-          showPrice={showPrice}
-          showBarcode={showBarcode}
-          shortCode={shortCode}
-          barcodeBars={barcodeBars}
-          totalUnits={barcodeData.totalUnits}
-          isPrintMode
-        />
+        <div
+          style={{
+            width: `${(preset.widthMm * prefs.contentScale).toFixed(2)}mm`,
+            height: `${(preset.heightMm * prefs.contentScale).toFixed(2)}mm`,
+            transform:
+              prefs.offsetXmm !== 0 || prefs.offsetYmm !== 0
+                ? `translate(${prefs.offsetXmm}mm, ${prefs.offsetYmm}mm)`
+                : undefined,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
+          <ThermalLabelMarkup
+            device={effectiveDevice}
+            preset={preset}
+            styleId={styleId}
+            storeHeading={storeHeading}
+            showStore={showStore}
+            showPrice={showPrice}
+            showBarcode={showBarcode}
+            shortCode={shortCode}
+            barcodeBars={barcodeBars}
+            totalUnits={barcodeData.totalUnits}
+            elo12xFormatted={elo12xFormatted}
+            elo12xTotalFormatted={elo12xTotalFormatted}
+            isPrintMode
+          />
+        </div>
       </div>
 
       {/* Screen Modal / Bottom Sheet */}
@@ -375,36 +418,62 @@ export function NiimbotLabelSheet({
 
           <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 sm:px-5 py-4 space-y-4">
             {/* Live Monochrome Thermal Label Preview */}
-            <div className="bg-[#09090B] rounded-2xl p-3.5 sm:p-5 flex items-center justify-center overflow-hidden">
-              <div
-                className="bg-white text-black rounded-lg shadow-md border border-zinc-300 overflow-hidden transition-all max-w-full"
-                style={{
-                  width: `${Math.min(284, preset.widthMm * (preset.widthMm <= 35 ? 8.2 : 5.4))}px`,
-                  height: `${Math.max(78, preset.heightMm * (preset.widthMm <= 35 ? 8.2 : 5.4))}px`,
-                  padding:
-                    styleId === 'minimal'
-                      ? preset.compact
-                        ? '8px 12px'
-                        : preset.widthMm <= 35
-                          ? '10px 12px'
-                          : '12px 14px'
-                      : '6px',
-                }}
-              >
-                <ThermalLabelMarkup
-                  device={effectiveDevice}
-                  preset={preset}
-                  styleId={styleId}
-                  storeHeading={storeHeading}
-                  showStore={showStore}
-                  showPrice={showPrice}
-                  showBarcode={showBarcode}
-                  shortCode={shortCode}
-                  barcodeBars={barcodeBars}
-                  totalUnits={barcodeData.totalUnits}
-                />
-              </div>
-            </div>
+            {(() => {
+              const previewPxPerMm = preset.widthMm <= 35 ? 8.2 : 5.4;
+              const previewW = Math.min(284, preset.widthMm * previewPxPerMm);
+              const actualScaleFactor = previewW / preset.widthMm;
+              const previewH = Math.max(78, preset.heightMm * actualScaleFactor);
+              return (
+                <div className="bg-[#09090B] border border-[#26262E] rounded-2xl p-3.5 sm:p-4 flex flex-col items-center justify-center gap-2 overflow-hidden">
+                  <div
+                    className="relative bg-white text-black rounded-lg shadow-md border border-dashed border-zinc-400 overflow-hidden transition-all max-w-full flex items-center justify-center"
+                    style={{
+                      width: `${previewW}px`,
+                      height: `${previewH}px`,
+                    }}
+                  >
+                    <div
+                      className="transition-all duration-150"
+                      style={{
+                        width: `${Math.round(prefs.contentScale * 100)}%`,
+                        height: `${Math.round(prefs.contentScale * 100)}%`,
+                        transform:
+                          prefs.offsetXmm !== 0 || prefs.offsetYmm !== 0
+                            ? `translate(${(prefs.offsetXmm * actualScaleFactor).toFixed(1)}px, ${(prefs.offsetYmm * actualScaleFactor).toFixed(1)}px)`
+                            : undefined,
+                      }}
+                    >
+                      <ThermalLabelMarkup
+                        device={effectiveDevice}
+                        preset={preset}
+                        styleId={styleId}
+                        storeHeading={storeHeading}
+                        showStore={showStore}
+                        showPrice={showPrice}
+                        showBarcode={showBarcode}
+                        shortCode={shortCode}
+                        barcodeBars={barcodeBars}
+                        totalUnits={barcodeData.totalUnits}
+                        elo12xFormatted={elo12xFormatted}
+                        elo12xTotalFormatted={elo12xTotalFormatted}
+                      />
+                    </div>
+                  </div>
+                  <p className="text-[11px] text-zinc-400 font-mono-tabular text-center">
+                    Adesivo {preset.id.replace('x', '×')} mm · Arte{' '}
+                    <span className="text-[#D4AF37] font-semibold">
+                      {Math.round(prefs.contentScale * 100)}%
+                    </span>
+                    {prefs.offsetXmm !== 0 || prefs.offsetYmm !== 0
+                      ? ` · X ${prefs.offsetXmm > 0 ? `+${prefs.offsetXmm}` : prefs.offsetXmm} / Y ${prefs.offsetYmm > 0 ? `+${prefs.offsetYmm}` : prefs.offsetYmm} mm`
+                      : ' · Centralizada'}
+                    {styleId === 'boutique_elo' && elo12xInfo
+                      ? ` · Elo 12x: ${elo12xInfo.ratePercent.toFixed(2).replace('.', ',')}%`
+                      : ''}
+                  </p>
+                </div>
+              );
+            })()}
 
             {/* Direct NIIMBOT B21/B21S Connection & Copies */}
             <NiimbotPrinterControls
@@ -496,7 +565,7 @@ export function NiimbotLabelSheet({
               </div>
             )}
 
-            {/* Visual Style Selector (4 Templates) */}
+            {/* Visual Style Selector (5 Templates) */}
             <div className="space-y-1.5">
               <span className="block text-xs font-medium text-zinc-400">
                 Modelo Visual da Etiqueta

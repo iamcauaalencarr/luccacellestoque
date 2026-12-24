@@ -294,6 +294,7 @@ export interface RepairTrackingPublic {
   estimatedPrice?: number;
   finalPrice?: number;
   warrantyDays?: number;
+  warrantyTerms?: string;
   estimatedReadyLabel?: string;
   storeName: string;
   storePhone?: string;
@@ -340,7 +341,7 @@ export interface RepairPhoto {
   createdAt?: Timestamp | null;
 }
 
-export type LabelStyleId = 'boutique' | 'vitrine' | 'ficha' | 'minimal';
+export type LabelStyleId = 'boutique' | 'boutique_elo' | 'vitrine' | 'ficha' | 'minimal';
 export type LabelPresetId = '30x20' | '50x30' | '40x30' | '60x40' | '50x15' | '40x12';
 
 export const SCHEMA_LIMITS = {

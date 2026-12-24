@@ -253,6 +253,9 @@ export async function createRepairOrder(
   const storeAddress = settings.storeAddress
     ? clampString(settings.storeAddress, SCHEMA_LIMITS.STORE_ADDRESS_MAX)
     : '';
+  const warrantyTerms = settings.warrantyTerms
+    ? clampString(settings.warrantyTerms, SCHEMA_LIMITS.WARRANTY_TERMS_MAX)
+    : '';
 
   const orderCode = generateOrderCode();
   const trackingToken = generateTrackingToken();
@@ -321,6 +324,7 @@ export async function createRepairOrder(
     ...(estimatedPrice !== undefined ? { estimatedPrice } : {}),
     ...(finalPrice !== undefined ? { finalPrice } : {}),
     ...(warrantyDays !== undefined ? { warrantyDays } : {}),
+    ...(warrantyTerms ? { warrantyTerms } : {}),
     ...(estimatedReadyLabel ? { estimatedReadyLabel } : {}),
     ...(shareChecklist && hasEntryChecklist ? { entryChecklist: sanitizedEntryChecklist } : {}),
     ...(shareChecklist && entryChecklistNote ? { entryChecklistNote } : {}),
@@ -388,8 +392,13 @@ export async function updateRepairOrder(
   const storeAddress = settings.storeAddress
     ? clampString(settings.storeAddress, SCHEMA_LIMITS.STORE_ADDRESS_MAX)
     : '';
+  const warrantyTerms = settings.warrantyTerms
+    ? clampString(settings.warrantyTerms, SCHEMA_LIMITS.WARRANTY_TERMS_MAX)
+    : '';
 
   const statusChanged = status !== existing.status;
+  const hasExistingTimeline =
+    Array.isArray(existing.timeline) && existing.timeline.length > 0;
   const timeline = statusChanged
     ? appendTimelineEntry(existing.timeline, {
         status,
@@ -397,7 +406,16 @@ export async function updateRepairOrder(
         ...(publicNotes ? { note: clampString(publicNotes, 240) } : {}),
         at: new Date().toISOString(),
       })
-    : existing.timeline;
+    : hasExistingTimeline
+      ? existing.timeline
+      : [
+          {
+            status,
+            label: REPAIR_STATUS_LABELS[status],
+            at: new Date().toISOString(),
+          },
+        ];
+  const shouldWriteTimeline = statusChanged || !hasExistingTimeline;
 
   const repairRef = doc(db, 'repairs', existing.id);
   const hasValidToken = isValidTrackingTokenSyntax(existing.trackingToken);
@@ -412,7 +430,7 @@ export async function updateRepairOrder(
     deviceModel,
     problemDescription,
     status,
-    timeline,
+    ...(shouldWriteTimeline ? { timeline } : {}),
     updatedAt: serverTimestamp(),
   };
 
@@ -422,7 +440,7 @@ export async function updateRepairOrder(
     problemSummary: problemDescription,
     status,
     storeName,
-    timeline,
+    ...(shouldWriteTimeline ? { timeline } : {}),
     updatedAt: serverTimestamp(),
   };
 
@@ -500,6 +518,9 @@ export async function updateRepairOrder(
   if (storeAddress) {
     trackingUpdate.storeAddress = storeAddress;
   }
+  if (warrantyTerms) {
+    trackingUpdate.warrantyTerms = warrantyTerms;
+  }
 
   if (status === 'pronto' && existing.status !== 'pronto') {
     repairUpdate.readyAt = serverTimestamp();
@@ -549,6 +570,7 @@ export async function updateRepairOrder(
           ...(estimatedPrice !== undefined ? { estimatedPrice } : {}),
           ...(finalPrice !== undefined ? { finalPrice } : {}),
           ...(warrantyDays !== undefined ? { warrantyDays } : {}),
+          ...(warrantyTerms ? { warrantyTerms } : {}),
           ...(estimatedReadyLabel ? { estimatedReadyLabel } : {}),
           storeName,
           ...(storePhone ? { storePhone } : {}),
@@ -619,6 +641,9 @@ export async function updateRepairStatus(
   const storeAddress = settings.storeAddress
     ? clampString(settings.storeAddress, SCHEMA_LIMITS.STORE_ADDRESS_MAX)
     : '';
+  const warrantyTerms = settings.warrantyTerms
+    ? clampString(settings.warrantyTerms, SCHEMA_LIMITS.WARRANTY_TERMS_MAX)
+    : '';
 
   const repairRef = doc(db, 'repairs', existing.id);
   const hasValidToken = isValidTrackingTokenSyntax(existing.trackingToken);
@@ -665,6 +690,7 @@ export async function updateRepairStatus(
           ...(cleanNote ? { publicNotes: cleanNote } : {}),
           ...(storePhone ? { storePhone } : {}),
           ...(storeAddress ? { storeAddress } : {}),
+          ...(warrantyTerms ? { warrantyTerms } : {}),
           ...(nextStatus === 'pronto' ? { readyAt: serverTimestamp() } : {}),
           ...(nextStatus === 'entregue' ? { deliveredAt: serverTimestamp() } : {}),
         };
@@ -710,6 +736,7 @@ export async function updateRepairStatus(
           ...(safeEstimated !== undefined ? { estimatedPrice: safeEstimated } : {}),
           ...(safeFinal !== undefined ? { finalPrice: safeFinal } : {}),
           ...(safeWarranty !== undefined ? { warrantyDays: safeWarranty } : {}),
+          ...(warrantyTerms ? { warrantyTerms } : {}),
           ...(safeReadyLabel ? { estimatedReadyLabel: safeReadyLabel } : {}),
           storeName,
           ...(storePhone ? { storePhone } : {}),

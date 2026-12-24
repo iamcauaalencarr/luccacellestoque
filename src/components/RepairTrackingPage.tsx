@@ -35,6 +35,10 @@ import {
   countChecklistStats,
   REPAIR_CHECKLIST_ITEMS,
 } from '../utils/repairChecklist';
+import {
+  getEffectiveWarrantyTerms,
+  getRepairWarrantyDetails,
+} from '../utils/repairWarrantyPdf';
 import { RepairStatusBadge } from './RepairStatusBadge';
 
 const TRACKING_STEPS: { status: RepairStatus; label: string }[] = [
@@ -213,6 +217,15 @@ export function RepairTrackingPage({ trackingToken }: RepairTrackingPageProps) {
   const isWaitingPart = data.status === 'aguardando_peca';
   const displayedPrice = data.finalPrice ?? data.estimatedPrice;
   const priceLabel = data.finalPrice !== undefined ? 'Valor final' : 'Valor previsto';
+  const warrantyDetails = isDelivered
+    ? getRepairWarrantyDetails({
+        deliveredAt: data.deliveredAt,
+        updatedAt: data.updatedAt,
+        createdAt: data.createdAt,
+        warrantyDays: data.warrantyDays,
+      })
+    : null;
+  const warrantyTerms = getEffectiveWarrantyTerms(undefined, data.warrantyTerms);
 
   const whatsappUrl = buildWhatsAppUrl(
     data.storePhone,
@@ -413,10 +426,10 @@ export function RepairTrackingPage({ trackingToken }: RepairTrackingPageProps) {
             )}
 
             <div className="flex flex-wrap gap-3 pt-1">
-              {data.warrantyDays !== undefined && data.warrantyDays > 0 && (
+              {!isDelivered && data.warrantyDays !== undefined && data.warrantyDays > 0 && (
                 <div className="inline-flex items-center gap-1.5 text-xs text-zinc-300 bg-[#1A1A20] border border-[#26262E] px-3 py-1.5 rounded-lg">
                   <ShieldCheck className="w-3.5 h-3.5 text-[#D4AF37]" />
-                  <span>Garantia: {data.warrantyDays} dias</span>
+                  <span>Garantia após entrega: {data.warrantyDays} dias</span>
                 </div>
               )}
               {data.storeAddress && (
@@ -428,6 +441,95 @@ export function RepairTrackingPage({ trackingToken }: RepairTrackingPageProps) {
             </div>
           </div>
         </section>
+
+        {/* Post-delivery Live Warranty Card */}
+        {isDelivered && warrantyDetails && (
+          <section
+            className={`rounded-2xl border p-5 space-y-4 ${
+              warrantyDetails.days > 0 && warrantyDetails.isActive
+                ? 'bg-[#121216] border-[#D4AF37]/40'
+                : 'bg-[#121216] border-[#26262E]'
+            }`}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div
+                  className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 ${
+                    warrantyDetails.days > 0 && warrantyDetails.isActive
+                      ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'
+                      : 'bg-[#1A1A20] border-[#26262E] text-zinc-400'
+                  }`}
+                >
+                  <ShieldCheck className="w-4 h-4" />
+                </div>
+                <div>
+                  <h2 className="text-xs font-semibold uppercase tracking-wider text-[#D4AF37]">
+                    Garantia do Reparo
+                  </h2>
+                  <p className="text-sm font-semibold text-white">
+                    {warrantyDetails.days > 0
+                      ? warrantyDetails.isActive
+                        ? 'Cobertura ativa'
+                        : 'Prazo encerrado'
+                      : 'Sem garantia adicional registrada'}
+                  </p>
+                </div>
+              </div>
+              {warrantyDetails.days > 0 && (
+                <span
+                  className={`px-2.5 py-1 rounded-full border text-[11px] font-semibold shrink-0 ${
+                    warrantyDetails.isActive
+                      ? 'bg-emerald-500/12 border-emerald-500/35 text-emerald-300'
+                      : 'bg-zinc-700/30 border-zinc-600/40 text-zinc-400'
+                  }`}
+                >
+                  {warrantyDetails.isActive
+                    ? `Ativa · ${warrantyDetails.daysRemaining} ${
+                        warrantyDetails.daysRemaining === 1 ? 'dia restante' : 'dias restantes'
+                      }`
+                    : 'Expirada'}
+                </span>
+              )}
+            </div>
+
+            {warrantyDetails.days > 0 && (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <div className="rounded-xl bg-[#0D0D11] border border-[#202028] px-3.5 py-2.5">
+                  <p className="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">
+                    Data da entrega
+                  </p>
+                  <p className="font-mono-tabular text-sm font-semibold text-white mt-0.5">
+                    {warrantyDetails.deliveredDateLabel}
+                  </p>
+                </div>
+                <div className="rounded-xl bg-[#0D0D11] border border-[#202028] px-3.5 py-2.5">
+                  <p className="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">
+                    Prazo
+                  </p>
+                  <p className="font-mono-tabular text-sm font-semibold text-white mt-0.5">
+                    {warrantyDetails.days} dias
+                  </p>
+                </div>
+                <div className="rounded-xl bg-[#0D0D11] border border-[#202028] px-3.5 py-2.5">
+                  <p className="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">
+                    Válida até
+                  </p>
+                  <p
+                    className={`font-mono-tabular text-sm font-semibold mt-0.5 ${
+                      warrantyDetails.isActive ? 'text-emerald-300' : 'text-zinc-400'
+                    }`}
+                  >
+                    {warrantyDetails.formattedEnd}
+                  </p>
+                </div>
+              </div>
+            )}
+
+            <p className="text-xs text-zinc-400 leading-relaxed pt-1 border-t border-[#202028]">
+              {warrantyTerms}
+            </p>
+          </section>
+        )}
 
         {/* Public Condition Photos (only photos explicitly shared by staff) */}
         {photos.length > 0 && (

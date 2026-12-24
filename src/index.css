@@ -125,8 +125,15 @@
 
   #niimbot-print-area {
     display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
     position: fixed !important;
-    inset: 0 !important;
+    top: 0 !important;
+    left: 0 !important;
+    box-sizing: border-box !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: hidden !important;
     background: #ffffff !important;
     color: #000000 !important;
     -webkit-print-color-adjust: exact !important;
@@ -135,6 +142,8 @@
 
   #niimbot-batch-print-area {
     display: block !important;
+    margin: 0 !important;
+    padding: 0 !important;
     background: #ffffff !important;
     color: #000000 !important;
     -webkit-print-color-adjust: exact !important;
@@ -146,6 +155,8 @@
     align-items: center !important;
     justify-content: center !important;
     box-sizing: border-box !important;
+    margin: 0 !important;
+    padding: 0 !important;
     background: #ffffff !important;
     color: #000000 !important;
     overflow: hidden !important;

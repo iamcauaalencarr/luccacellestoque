@@ -492,7 +492,7 @@
         },
         "defaultLabelStyleId": {
           "type": "string",
-          "enum": ["boutique", "vitrine", "ficha", "minimal"]
+          "enum": ["boutique", "boutique_elo", "vitrine", "ficha", "minimal"]
         },
         "labelShowStore": {
           "type": "boolean"
@@ -622,6 +622,22 @@
         "sinalChip": { "type": "string", "enum": ["ok", "defeito", "na"] },
         "carcaca": { "type": "string", "enum": ["ok", "defeito", "na"] }
       }
+    },
+    "RepairTracking": {
+      "title": "RepairTracking",
+      "description": "Public customer-safe repair tracking document mirroring delivery date, warranty days, and store warranty terms.",
+      "type": "object",
+      "properties": {
+        "orderCode": { "type": "string", "minLength": 3, "maxLength": 20 },
+        "customerFirstName": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "deviceModel": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "problemSummary": { "type": "string", "minLength": 3, "maxLength": 400 },
+        "status": { "type": "string" },
+        "warrantyDays": { "type": "integer", "minimum": 0, "maximum": 1095 },
+        "warrantyTerms": { "type": "string", "maxLength": 240 },
+        "deliveredAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orderCode", "customerFirstName", "deviceModel", "problemSummary", "status"]
     }
   },
   "firestore": {
@@ -660,6 +676,12 @@
         "$ref": "#/entities/StoreSettings"
       },
       "description": "Central store settings document (/settings/store) readable by active staff and writable only by admins."
+    },
+    "/repairTracking/{trackingToken}": {
+      "schema": {
+        "$ref": "#/entities/RepairTracking"
+      },
+      "description": "Public read-only tracking snapshot for a repair order, including post-delivery warranty dates and store terms."
     },
     "/repairs/{repairId}/photos/{photoId}": {
       "schema": {

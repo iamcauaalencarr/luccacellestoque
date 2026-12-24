@@ -38,6 +38,7 @@ import {
 import { RepairStatusBadge, REPAIR_STATUS_STYLES } from './RepairStatusBadge';
 import { RepairPhotosSection } from './RepairPhotosSection';
 import { RepairChecklistSection } from './RepairChecklistSection';
+import { RepairWarrantySheet } from './RepairWarrantySheet';
 
 interface RepairDetailSheetProps {
   repair: RepairOrder | null;
@@ -60,22 +61,28 @@ export function RepairDetailSheet({
   const [copied, setCopied] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [warrantyModal, setWarrantyModal] = useState<{
+    open: boolean;
+    justDelivered: boolean;
+    deliveredAtFallback: Date | null;
+  }>({ open: false, justDelivered: false, deliveredAtFallback: null });
 
   useEffect(() => {
     if (!repair) return;
     setCustomerNote('');
     setConfirmDelete(false);
     setCopied(false);
+    setWarrantyModal({ open: false, justDelivered: false, deliveredAtFallback: null });
   }, [repair?.id]);
 
   useEffect(() => {
     if (!repair) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !updatingStatus && !deleting) onClose();
+      if (e.key === 'Escape' && !updatingStatus && !deleting && !warrantyModal.open) onClose();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [repair, updatingStatus, deleting, onClose]);
+  }, [repair, updatingStatus, deleting, warrantyModal.open, onClose]);
 
   if (!repair || !profile) return null;
 
@@ -104,14 +111,27 @@ export function RepairDetailSheet({
     if (nextStatus === repair.status && !customerNote.trim()) return;
     setUpdatingStatus(nextStatus);
     try {
+      const wasDelivered = repair.status === 'entregue';
       const result = await updateRepairStatus(repair, nextStatus, customerNote, settings, {
         uid: profile.uid,
         displayName: profile.displayName,
         role: profile.role,
       });
       setCustomerNote('');
+      if (nextStatus === 'entregue') {
+        setWarrantyModal({
+          open: true,
+          justDelivered: !wasDelivered,
+          deliveredAtFallback: new Date(),
+        });
+      }
       if (result.warning) {
         onNotify('info', result.warning);
+      } else if (nextStatus === 'entregue') {
+        onNotify(
+          'success',
+          `${repair.orderCode} marcada como ENTREGUE! Certificado de garantia pronto para envio em PDF.`
+        );
       } else if (nextStatus === 'pronto') {
         onNotify(
           'success',
@@ -268,6 +288,23 @@ export function RepairDetailSheet({
                 <span>Abrir visão do cliente</span>
               </a>
             </div>
+
+            {repair.status === 'entregue' && (
+              <button
+                type="button"
+                onClick={() =>
+                  setWarrantyModal({
+                    open: true,
+                    justDelivered: false,
+                    deliveredAtFallback: null,
+                  })
+                }
+                className="w-full min-h-[44px] px-4 rounded-xl bg-[#D4AF37]/15 hover:bg-[#D4AF37]/25 border border-[#D4AF37]/45 text-[#D4AF37] text-xs font-semibold flex items-center justify-center gap-2 transition-colors"
+              >
+                <ShieldCheck className="w-4 h-4 shrink-0" />
+                <span>Ver Garantia / PDF</span>
+              </button>
+            )}
           </div>
 
           {/* Update Status Section */}
@@ -484,6 +521,17 @@ export function RepairDetailSheet({
           </div>
         </div>
       </div>
+
+      <RepairWarrantySheet
+        repair={warrantyModal.open ? repair : null}
+        settings={settings}
+        justDelivered={warrantyModal.justDelivered}
+        deliveredAtFallback={warrantyModal.deliveredAtFallback}
+        onClose={() =>
+          setWarrantyModal({ open: false, justDelivered: false, deliveredAtFallback: null })
+        }
+        onNotify={onNotify}
+      />
     </div>
   );
 }

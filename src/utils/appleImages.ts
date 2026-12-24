@@ -367,6 +367,10 @@ export function resolveAppleDeviceImage(
   };
 }
 
+export function getAllAppleCatalogModels(): string[] {
+  return RAW_IPHONE_CATALOG.map((entry) => entry.model);
+}
+
 export function getAppleModelColorSuggestions(
   model: string
 ): Array<{ label: string; hex: string }> {

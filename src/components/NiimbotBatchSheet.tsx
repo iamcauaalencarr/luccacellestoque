@@ -23,6 +23,7 @@ import {
 } from '../utils/formatters';
 import {
   getDeviceShortCode,
+  getElo12xLabelInfo,
   LABEL_STYLES,
   type LabelPreset,
   NIIMBOT_PRESETS,
@@ -169,6 +170,36 @@ export function NiimbotBatchSheet({
 
   const storeHeading = (settings.storeName || 'Lucca Cell').trim().toUpperCase() || 'LUCCA CELL';
 
+  const previewTarget = useMemo(() => {
+    const firstSelected = entries.find((e) => (quantities[e.key] || 0) > 0) || entries[0];
+    if (!firstSelected) return null;
+    const effectiveDevice: DeviceItem = { ...firstSelected.device, color: firstSelected.color };
+    const shortCode = getDeviceShortCode(effectiveDevice, settings.labelPrefix);
+    const barcodeData = buildBarcodeData(shortCode);
+    const elo12xInfo = getElo12xLabelInfo(effectiveDevice.price, {
+      installmentRates: settings.installmentRates,
+      passCardFeeToCustomer: settings.passCardFeeToCustomer,
+      cardFeeCalculationMode: settings.cardFeeCalculationMode,
+    });
+    return {
+      entry: firstSelected,
+      device: effectiveDevice,
+      shortCode,
+      barcodeBars: barcodeData.bars,
+      totalUnits: barcodeData.totalUnits,
+      elo12xFormatted: elo12xInfo.formattedValue,
+      elo12xTotalFormatted: elo12xInfo.formattedTotal,
+      elo12xRatePercent: elo12xInfo.ratePercent,
+    };
+  }, [
+    entries,
+    quantities,
+    settings.labelPrefix,
+    settings.installmentRates,
+    settings.passCardFeeToCustomer,
+    settings.cardFeeCalculationMode,
+  ]);
+
   const printablePages = useMemo(() => {
     if (!open || totalLabels === 0) return [];
     const pages: {
@@ -177,6 +208,8 @@ export function NiimbotBatchSheet({
       shortCode: string;
       barcodeBars: ReturnType<typeof buildBarcodeData>['bars'];
       totalUnits: number;
+      elo12xFormatted: string;
+      elo12xTotalFormatted: string;
     }[] = [];
     for (const entry of entries) {
       const qty = Math.min(200, Math.max(0, quantities[entry.key] || 0));
@@ -184,6 +217,11 @@ export function NiimbotBatchSheet({
       const effectiveDevice: DeviceItem = { ...entry.device, color: entry.color };
       const shortCode = getDeviceShortCode(effectiveDevice, settings.labelPrefix);
       const barcodeData = buildBarcodeData(shortCode);
+      const elo12xInfo = getElo12xLabelInfo(effectiveDevice.price, {
+        installmentRates: settings.installmentRates,
+        passCardFeeToCustomer: settings.passCardFeeToCustomer,
+        cardFeeCalculationMode: settings.cardFeeCalculationMode,
+      });
       for (let i = 0; i < qty; i++) {
         pages.push({
           pageKey: `${entry.key}-${i}`,
@@ -191,11 +229,22 @@ export function NiimbotBatchSheet({
           shortCode,
           barcodeBars: barcodeData.bars,
           totalUnits: barcodeData.totalUnits,
+          elo12xFormatted: elo12xInfo.formattedValue,
+          elo12xTotalFormatted: elo12xInfo.formattedTotal,
         });
       }
     }
     return pages;
-  }, [open, totalLabels, entries, quantities, settings.labelPrefix]);
+  }, [
+    open,
+    totalLabels,
+    entries,
+    quantities,
+    settings.labelPrefix,
+    settings.installmentRates,
+    settings.passCardFeeToCustomer,
+    settings.cardFeeCalculationMode,
+  ]);
 
   if (!open) return null;
 
@@ -277,6 +326,12 @@ export function NiimbotBatchSheet({
             labelPrefix: settings.labelPrefix,
             dpi,
             flip180,
+            contentScale: prefs.contentScale,
+            offsetXmm: prefs.offsetXmm,
+            offsetYmm: prefs.offsetYmm,
+            installmentRates: settings.installmentRates,
+            passCardFeeToCustomer: settings.passCardFeeToCustomer,
+            cardFeeCalculationMode: settings.cardFeeCalculationMode,
           }),
       });
     }
@@ -368,29 +423,37 @@ export function NiimbotBatchSheet({
               style={{
                 width: `${preset.widthMm}mm`,
                 height: `${preset.heightMm}mm`,
-                padding:
-                  styleId === 'minimal'
-                    ? preset.compact
-                      ? '1.2mm 2mm'
-                      : preset.widthMm <= 35
-                        ? '1.4mm 1.8mm'
-                        : '2.2mm 2.6mm'
-                    : '0.8mm',
               }}
             >
-              <ThermalLabelMarkup
-                device={pg.device}
-                preset={preset}
-                styleId={styleId}
-                storeHeading={storeHeading}
-                showStore={showStore}
-                showPrice={showPrice}
-                showBarcode={showBarcode}
-                shortCode={pg.shortCode}
-                barcodeBars={pg.barcodeBars}
-                totalUnits={pg.totalUnits}
-                isPrintMode
-              />
+              <div
+                style={{
+                  width: `${(preset.widthMm * prefs.contentScale).toFixed(2)}mm`,
+                  height: `${(preset.heightMm * prefs.contentScale).toFixed(2)}mm`,
+                  transform:
+                    prefs.offsetXmm !== 0 || prefs.offsetYmm !== 0
+                      ? `translate(${prefs.offsetXmm}mm, ${prefs.offsetYmm}mm)`
+                      : undefined,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                <ThermalLabelMarkup
+                  device={pg.device}
+                  preset={preset}
+                  styleId={styleId}
+                  storeHeading={storeHeading}
+                  showStore={showStore}
+                  showPrice={showPrice}
+                  showBarcode={showBarcode}
+                  shortCode={pg.shortCode}
+                  barcodeBars={pg.barcodeBars}
+                  totalUnits={pg.totalUnits}
+                  elo12xFormatted={pg.elo12xFormatted}
+                  elo12xTotalFormatted={pg.elo12xTotalFormatted}
+                  isPrintMode
+                />
+              </div>
             </div>
           ))}
         </div>
@@ -431,6 +494,64 @@ export function NiimbotBatchSheet({
 
         {/* Scrollable Body */}
         <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 sm:px-5 py-4 space-y-4">
+          {/* Live Batch Preview */}
+          {previewTarget && (() => {
+            const previewPxPerMm = preset.widthMm <= 35 ? 7.2 : 4.8;
+            const previewW = Math.min(260, preset.widthMm * previewPxPerMm);
+            const actualScaleFactor = previewW / preset.widthMm;
+            const previewH = Math.max(72, preset.heightMm * actualScaleFactor);
+            return (
+              <div className="bg-[#09090B] border border-[#26262E] rounded-2xl p-3 flex flex-col items-center justify-center gap-2 overflow-hidden">
+                <div
+                  className="relative bg-white text-black rounded-lg shadow-md border border-dashed border-zinc-400 overflow-hidden transition-all max-w-full flex items-center justify-center"
+                  style={{
+                    width: `${previewW}px`,
+                    height: `${previewH}px`,
+                  }}
+                >
+                  <div
+                    className="transition-all duration-150"
+                    style={{
+                      width: `${Math.round(prefs.contentScale * 100)}%`,
+                      height: `${Math.round(prefs.contentScale * 100)}%`,
+                      transform:
+                        prefs.offsetXmm !== 0 || prefs.offsetYmm !== 0
+                          ? `translate(${(prefs.offsetXmm * actualScaleFactor).toFixed(1)}px, ${(prefs.offsetYmm * actualScaleFactor).toFixed(1)}px)`
+                          : undefined,
+                    }}
+                  >
+                    <ThermalLabelMarkup
+                      device={previewTarget.device}
+                      preset={preset}
+                      styleId={styleId}
+                      storeHeading={storeHeading}
+                      showStore={showStore}
+                      showPrice={showPrice}
+                      showBarcode={showBarcode}
+                      shortCode={previewTarget.shortCode}
+                      barcodeBars={previewTarget.barcodeBars}
+                      totalUnits={previewTarget.totalUnits}
+                      elo12xFormatted={previewTarget.elo12xFormatted}
+                      elo12xTotalFormatted={previewTarget.elo12xTotalFormatted}
+                    />
+                  </div>
+                </div>
+                <p className="text-[11px] text-zinc-400 font-mono-tabular text-center truncate max-w-full">
+                  Prévia: {previewTarget.entry.displayModel} · {preset.id.replace('x', '×')} mm ·{' '}
+                  <span className="text-[#D4AF37] font-semibold">
+                    {Math.round(prefs.contentScale * 100)}%
+                  </span>
+                  {prefs.offsetXmm !== 0 || prefs.offsetYmm !== 0
+                    ? ` · X ${prefs.offsetXmm > 0 ? `+${prefs.offsetXmm}` : prefs.offsetXmm} / Y ${prefs.offsetYmm > 0 ? `+${prefs.offsetYmm}` : prefs.offsetYmm} mm`
+                    : ' · Centralizada'}
+                  {styleId === 'boutique_elo'
+                    ? ` · Elo 12x: ${previewTarget.elo12xRatePercent.toFixed(2).replace('.', ',')}%`
+                    : ''}
+                </p>
+              </div>
+            );
+          })()}
+
           {/* Printer Connection & Density */}
           <NiimbotPrinterControls
             snapshot={snapshot}
@@ -444,7 +565,7 @@ export function NiimbotBatchSheet({
 
           {/* Compact Label Format Controls */}
           <div className="space-y-2.5">
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
               {LABEL_STYLES.map((st) => (
                 <button
                   key={st.id}

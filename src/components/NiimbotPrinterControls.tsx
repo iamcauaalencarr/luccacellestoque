@@ -449,6 +449,125 @@ export function NiimbotPrinterControls({
           >
             Girar impressão 180° {prefs.flip180 ? '(ativo)' : '(desativado)'}
           </button>
+
+          <div className="col-span-2 space-y-1.5 pt-1 border-t border-[#202028]">
+            <div className="flex items-center justify-between text-[10px] font-medium text-zinc-400 uppercase tracking-wide">
+              <span>Tamanho na etiqueta</span>
+              <span className="font-mono-tabular text-[#D4AF37]">
+                {Math.round(prefs.contentScale * 100)}%
+              </span>
+            </div>
+            <div className="grid grid-cols-5 gap-1">
+              {[0.74, 0.8, 0.86, 0.92, 1].map((scaleVal) => {
+                const active = Math.abs(prefs.contentScale - scaleVal) < 0.01;
+                return (
+                  <button
+                    key={scaleVal}
+                    type="button"
+                    disabled={isPrinting || disabled}
+                    onClick={() => onUpdatePrefs({ contentScale: scaleVal })}
+                    className={`min-h-[32px] rounded-lg text-[11px] font-mono-tabular font-semibold border transition-colors ${
+                      active
+                        ? 'bg-[#D4AF37] text-black border-[#D4AF37]'
+                        : 'bg-[#121216] text-zinc-300 border-[#26262E] hover:border-zinc-500'
+                    }`}
+                  >
+                    {Math.round(scaleVal * 100)}%
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="space-y-1">
+            <div className="flex items-center justify-between text-[10px] font-medium text-zinc-400 uppercase tracking-wide">
+              <span>Ajuste X</span>
+              <span className="font-mono-tabular text-zinc-200">
+                {prefs.offsetXmm > 0 ? `+${prefs.offsetXmm}` : prefs.offsetXmm}mm
+              </span>
+            </div>
+            <div className="grid grid-cols-3 gap-1">
+              <button
+                type="button"
+                disabled={isPrinting || disabled || prefs.offsetXmm <= -5}
+                onClick={() =>
+                  onUpdatePrefs({
+                    offsetXmm: Math.max(-5, Math.round((prefs.offsetXmm - 0.5) * 10) / 10),
+                  })
+                }
+                className="min-h-[32px] rounded-lg bg-[#121216] hover:bg-[#1E1E26] border border-[#26262E] text-xs font-bold text-white disabled:opacity-40"
+                title="Mover para a esquerda"
+              >
+                ←
+              </button>
+              <button
+                type="button"
+                disabled={isPrinting || disabled}
+                onClick={() => onUpdatePrefs({ offsetXmm: 0 })}
+                className="min-h-[32px] rounded-lg bg-[#121216] hover:bg-[#1E1E26] border border-[#26262E] text-[10px] font-medium text-zinc-300 disabled:opacity-40"
+              >
+                0
+              </button>
+              <button
+                type="button"
+                disabled={isPrinting || disabled || prefs.offsetXmm >= 5}
+                onClick={() =>
+                  onUpdatePrefs({
+                    offsetXmm: Math.min(5, Math.round((prefs.offsetXmm + 0.5) * 10) / 10),
+                  })
+                }
+                className="min-h-[32px] rounded-lg bg-[#121216] hover:bg-[#1E1E26] border border-[#26262E] text-xs font-bold text-white disabled:opacity-40"
+                title="Mover para a direita"
+              >
+                →
+              </button>
+            </div>
+          </div>
+
+          <div className="space-y-1">
+            <div className="flex items-center justify-between text-[10px] font-medium text-zinc-400 uppercase tracking-wide">
+              <span>Ajuste Y</span>
+              <span className="font-mono-tabular text-zinc-200">
+                {prefs.offsetYmm > 0 ? `+${prefs.offsetYmm}` : prefs.offsetYmm}mm
+              </span>
+            </div>
+            <div className="grid grid-cols-3 gap-1">
+              <button
+                type="button"
+                disabled={isPrinting || disabled || prefs.offsetYmm <= -5}
+                onClick={() =>
+                  onUpdatePrefs({
+                    offsetYmm: Math.max(-5, Math.round((prefs.offsetYmm - 0.5) * 10) / 10),
+                  })
+                }
+                className="min-h-[32px] rounded-lg bg-[#121216] hover:bg-[#1E1E26] border border-[#26262E] text-xs font-bold text-white disabled:opacity-40"
+                title="Mover para cima"
+              >
+                ↑
+              </button>
+              <button
+                type="button"
+                disabled={isPrinting || disabled}
+                onClick={() => onUpdatePrefs({ offsetYmm: 0 })}
+                className="min-h-[32px] rounded-lg bg-[#121216] hover:bg-[#1E1E26] border border-[#26262E] text-[10px] font-medium text-zinc-300 disabled:opacity-40"
+              >
+                0
+              </button>
+              <button
+                type="button"
+                disabled={isPrinting || disabled || prefs.offsetYmm >= 5}
+                onClick={() =>
+                  onUpdatePrefs({
+                    offsetYmm: Math.min(5, Math.round((prefs.offsetYmm + 0.5) * 10) / 10),
+                  })
+                }
+                className="min-h-[32px] rounded-lg bg-[#121216] hover:bg-[#1E1E26] border border-[#26262E] text-xs font-bold text-white disabled:opacity-40"
+                title="Mover para baixo"
+              >
+                ↓
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

@@ -1,7 +1,8 @@
-import React, { useEffect, useState } from 'react';
-import { Eye, Lock, Wrench, X } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Eye, Lock, Package, Sparkles, Wrench, X } from 'lucide-react';
 import {
   SCHEMA_LIMITS,
+  type DeviceItem,
   type RepairOrder,
   type RepairStatus,
   type StoreSettings,
@@ -15,9 +16,15 @@ import {
 } from '../services/repairService';
 import {
   formatPhoneBR,
+  formatStorage,
+  isAppleModel,
   REPAIR_STATUS_LABELS,
   REPAIR_STATUS_ORDER,
 } from '../utils/formatters';
+import {
+  getAllAppleCatalogModels,
+  getAppleModelColorSuggestions,
+} from '../utils/appleImages';
 import { addRepairPhoto } from '../services/repairPhotoService';
 import {
   RepairPhotosSection,
@@ -31,6 +38,7 @@ import {
 interface RepairFormSheetProps {
   open: boolean;
   editingRepair: RepairOrder | null;
+  devices?: DeviceItem[];
   settings: StoreSettings;
   onClose: () => void;
   onCreated: (created: { id: string; orderCode: string; trackingToken: string }) => void;
@@ -40,9 +48,101 @@ interface RepairFormSheetProps {
 
 const STORAGE_CHOICES = ['', '64', '128', '256', '512', '1024'] as const;
 
+const QUICK_REPAIR_MODELS = [
+  'iPhone 13',
+  'iPhone 14',
+  'iPhone 15',
+  'iPhone 15 Pro',
+  'iPhone 16 Pro Max',
+  'Samsung Galaxy S24',
+] as const;
+
+const ANDROID_CATALOG_MODELS: readonly string[] = [
+  'Samsung Galaxy S25 Ultra',
+  'Samsung Galaxy S25+',
+  'Samsung Galaxy S25',
+  'Samsung Galaxy S24 Ultra',
+  'Samsung Galaxy S24+',
+  'Samsung Galaxy S24',
+  'Samsung Galaxy S24 FE',
+  'Samsung Galaxy S23 Ultra',
+  'Samsung Galaxy S23+',
+  'Samsung Galaxy S23',
+  'Samsung Galaxy S23 FE',
+  'Samsung Galaxy S22 Ultra',
+  'Samsung Galaxy S22',
+  'Samsung Galaxy S21 FE',
+  'Samsung Galaxy Z Fold 6',
+  'Samsung Galaxy Z Flip 6',
+  'Samsung Galaxy A56',
+  'Samsung Galaxy A55',
+  'Samsung Galaxy A54',
+  'Samsung Galaxy A35',
+  'Samsung Galaxy A34',
+  'Samsung Galaxy A25',
+  'Samsung Galaxy A15',
+  'Samsung Galaxy M55',
+  'Xiaomi Redmi Note 14 Pro',
+  'Xiaomi Redmi Note 14',
+  'Xiaomi Redmi Note 13 Pro',
+  'Xiaomi Redmi Note 13',
+  'Xiaomi Redmi Note 12',
+  'Xiaomi Redmi 14C',
+  'Xiaomi Redmi 13C',
+  'Xiaomi Poco X7 Pro',
+  'Xiaomi Poco X6 Pro',
+  'Xiaomi Poco X6',
+  'Xiaomi Poco M6 Pro',
+  'Xiaomi Poco F6',
+  'Xiaomi 14',
+  'Motorola Edge 50 Pro',
+  'Motorola Edge 50',
+  'Motorola Edge 40 Neo',
+  'Motorola Moto G85',
+  'Motorola Moto G84',
+  'Motorola Moto G54',
+  'Motorola Moto G34',
+  'Motorola Moto G24',
+];
+
+const DEFAULT_ANDROID_COLORS: ReadonlyArray<{ label: string; hex: string }> = [
+  { label: 'Preto', hex: '#262629' },
+  { label: 'Branco', hex: '#F5F5F4' },
+  { label: 'Azul', hex: '#4A78A8' },
+  { label: 'Verde', hex: '#4D6B53' },
+  { label: 'Cinza', hex: '#71717A' },
+  { label: 'Grafite', hex: '#4C4C4A' },
+  { label: 'Violeta', hex: '#7C6D96' },
+  { label: 'Dourado', hex: '#E5CEAA' },
+];
+
+const DEFAULT_IPHONE_COLORS: ReadonlyArray<{ label: string; hex: string }> = [
+  { label: 'Preto', hex: '#262629' },
+  { label: 'Branco', hex: '#F5F5F4' },
+  { label: 'Azul', hex: '#4A78A8' },
+  { label: 'Verde', hex: '#4D6B53' },
+  { label: 'Rosa', hex: '#F2C1CE' },
+  { label: 'Titânio Preto', hex: '#4F4F4F' },
+  { label: 'Titânio Natural', hex: '#C2BDB4' },
+  { label: 'Titânio Deserto', hex: '#E2CBB5' },
+];
+
+function normalizeSearch(raw: string): string {
+  return raw
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/\b(\d)(pro|plus|mini|max|pm)\b/g, '$1 $2')
+    .replace(/\bpromax\b/g, 'pro max')
+    .replace(/\bpm\b/g, 'pro max')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
 export function RepairFormSheet({
   open,
   editingRepair,
+  devices = [],
   settings,
   onClose,
   onCreated,
@@ -71,6 +171,88 @@ export function RepairFormSheet({
     shareChecklist: false,
   });
   const [saving, setSaving] = useState(false);
+  const [modelDropdownOpen, setModelDropdownOpen] = useState(false);
+  const modelBoxRef = useRef<HTMLDivElement | null>(null);
+
+  const catalogModels = useMemo(
+    () => [...getAllAppleCatalogModels(), ...ANDROID_CATALOG_MODELS],
+    []
+  );
+
+  const stockMatches = useMemo(() => {
+    if (!modelDropdownOpen) return [];
+    const q = normalizeSearch(deviceModel);
+    const tokens = q ? q.split(' ').filter(Boolean) : [];
+    const activeDevices = devices.filter((d) => d.status !== 'vendido');
+    const sourceList = activeDevices.length > 0 ? activeDevices : devices;
+    if (tokens.length === 0) return sourceList.slice(0, 4);
+    return sourceList
+      .filter((d) => {
+        const hay = normalizeSearch(`${d.model} ${d.color} ${d.storageGb}gb ${d.imei || ''}`);
+        return tokens.every((t) => hay.includes(t));
+      })
+      .slice(0, 4);
+  }, [devices, deviceModel, modelDropdownOpen]);
+
+  const catalogMatches = useMemo(() => {
+    if (!modelDropdownOpen) return [];
+    const q = normalizeSearch(deviceModel);
+    if (!q) return catalogModels.slice(0, 6);
+    const tokens = q.split(' ').filter(Boolean);
+    return catalogModels
+      .filter((name) => {
+        const norm = normalizeSearch(name);
+        return tokens.every((t) => norm.includes(t));
+      })
+      .filter((name) => normalizeSearch(name) !== q)
+      .slice(0, 6);
+  }, [catalogModels, deviceModel, modelDropdownOpen]);
+
+  const colorSuggestions = useMemo(() => {
+    const trimmed = deviceModel.trim();
+    if (trimmed) {
+      const appleColors = getAppleModelColorSuggestions(trimmed);
+      if (appleColors.length > 0) return appleColors;
+      if (!isAppleModel(trimmed)) return DEFAULT_ANDROID_COLORS;
+    }
+    return DEFAULT_IPHONE_COLORS;
+  }, [deviceModel]);
+
+  const imeiStockMatch = useMemo(() => {
+    const digits = imei.replace(/\D/g, '');
+    if (digits.length < 8) return null;
+    return (
+      devices.find((d) => {
+        const devDigits = (d.imei || '').replace(/\D/g, '');
+        return devDigits.length >= 8 && devDigits === digits;
+      }) || null
+    );
+  }, [devices, imei]);
+
+  const applyStockDevice = (device: DeviceItem) => {
+    setDeviceModel(device.model);
+    if (device.storageGb) setDeviceStorageGb(String(device.storageGb));
+    if (device.color) setDeviceColor(device.color);
+    if (device.imei) setImei(device.imei);
+    setModelDropdownOpen(false);
+  };
+
+  const applyCatalogModel = (modelName: string) => {
+    setDeviceModel(modelName);
+    setModelDropdownOpen(false);
+    // Clear incompatible color? Keep user's color so we never erase manual input.
+  };
+
+  useEffect(() => {
+    if (!modelDropdownOpen) return;
+    const handleClickOutside = (e: MouseEvent) => {
+      if (modelBoxRef.current && !modelBoxRef.current.contains(e.target as Node)) {
+        setModelDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, [modelDropdownOpen]);
 
   useEffect(() => {
     if (!open) return;
@@ -119,6 +301,7 @@ export function RepairFormSheet({
       entryChecklistNote: '',
       shareChecklist: false,
     });
+    setModelDropdownOpen(false);
   }, [open, editingRepair]);
 
   useEffect(() => {
@@ -321,19 +504,107 @@ export function RepairFormSheet({
 
           {/* Device section */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div className="sm:col-span-2 space-y-1.5">
-              <label className="text-xs font-medium text-zinc-300">
-                Modelo do aparelho <span className="text-[#D4AF37]">*</span>
+            <div ref={modelBoxRef} className="sm:col-span-2 space-y-1.5 relative">
+              <label className="text-xs font-medium text-zinc-300 flex items-center justify-between gap-2">
+                <span>
+                  Modelo do aparelho <span className="text-[#D4AF37]">*</span>
+                </span>
+                <span className="inline-flex items-center gap-1 text-[10px] text-[#D4AF37]/90">
+                  <Sparkles className="w-3 h-3" /> Autocompletar
+                </span>
               </label>
               <input
                 type="text"
                 required
+                autoComplete="off"
                 maxLength={SCHEMA_LIMITS.MODEL_MAX}
                 value={deviceModel}
-                onChange={(e) => setDeviceModel(e.target.value)}
-                placeholder="Ex: iPhone 13 Pro"
+                onFocus={() => setModelDropdownOpen(true)}
+                onChange={(e) => {
+                  setDeviceModel(e.target.value);
+                  setModelDropdownOpen(true);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape' && modelDropdownOpen) {
+                    e.stopPropagation();
+                    setModelDropdownOpen(false);
+                  }
+                }}
+                placeholder="Ex: iPhone 13 Pro, 15 pm, Galaxy S24..."
                 className="w-full min-h-[46px] px-3.5 rounded-xl bg-[#0D0D11] border border-[#26262E] text-white placeholder:text-zinc-500 text-sm focus:outline-none focus:border-[#D4AF37]"
               />
+
+              {modelDropdownOpen && (stockMatches.length > 0 || catalogMatches.length > 0) && (
+                <div className="absolute left-0 right-0 top-[74px] z-30 max-h-64 overflow-y-auto rounded-xl bg-[#15151B] border border-[#D4AF37]/35 shadow-2xl divide-y divide-[#22222B]">
+                  {stockMatches.length > 0 && (
+                    <div className="p-1.5">
+                      <p className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-emerald-400 flex items-center gap-1">
+                        <Package className="w-3 h-3" /> Do seu estoque (preenche tudo)
+                      </p>
+                      {stockMatches.map((dev) => (
+                        <button
+                          key={dev.id}
+                          type="button"
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() => applyStockDevice(dev)}
+                          className="w-full text-left px-2.5 py-2 rounded-lg hover:bg-[#22222C] transition-colors flex items-center justify-between gap-2"
+                        >
+                          <div className="min-w-0">
+                            <p className="text-xs font-semibold text-white truncate">
+                              {dev.model}
+                            </p>
+                            <p className="text-[11px] text-zinc-400 truncate">
+                              {formatStorage(dev.storageGb)} · {dev.color}
+                              {dev.imei ? ` · IMEI ${dev.imei.slice(-4)}` : ''}
+                            </p>
+                          </div>
+                          <span className="shrink-0 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                            {dev.status === 'disponivel'
+                              ? 'Estoque'
+                              : dev.status === 'reservado'
+                                ? 'Reservado'
+                                : 'Vendido'}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  {catalogMatches.length > 0 && (
+                    <div className="p-1.5">
+                      <p className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+                        Catálogo de modelos
+                      </p>
+                      {catalogMatches.map((name) => (
+                        <button
+                          key={name}
+                          type="button"
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() => applyCatalogModel(name)}
+                          className="w-full text-left px-2.5 py-2 rounded-lg hover:bg-[#22222C] text-xs text-zinc-100 transition-colors"
+                        >
+                          {name}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {!editingRepair && !deviceModel.trim() && (
+                <div className="flex flex-wrap gap-1.5 pt-1">
+                  {QUICK_REPAIR_MODELS.map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => applyCatalogModel(preset)}
+                      className="px-2 py-1 rounded-lg bg-[#1A1A20] hover:bg-[#24242D] border border-[#26262E] hover:border-[#D4AF37]/40 text-[11px] text-zinc-300 hover:text-white transition-colors"
+                    >
+                      {preset}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
 
             <div className="space-y-1.5">
@@ -363,6 +634,32 @@ export function RepairFormSheet({
                 placeholder="Ex: Titânio Natural"
                 className="w-full min-h-[46px] px-3.5 rounded-xl bg-[#0D0D11] border border-[#26262E] text-white placeholder:text-zinc-500 text-sm focus:outline-none focus:border-[#D4AF37]"
               />
+              {colorSuggestions.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 pt-0.5">
+                  {colorSuggestions.map((opt) => {
+                    const selected =
+                      deviceColor.trim().toLowerCase() === opt.label.toLowerCase();
+                    return (
+                      <button
+                        key={opt.label}
+                        type="button"
+                        onClick={() => setDeviceColor(opt.label)}
+                        className={`px-2 py-1 rounded-lg border text-[11px] inline-flex items-center gap-1.5 transition-colors ${
+                          selected
+                            ? 'bg-[#D4AF37]/15 border-[#D4AF37] text-[#E5C158] font-medium'
+                            : 'bg-[#16161C] border-[#26262E] text-zinc-300 hover:border-zinc-500'
+                        }`}
+                      >
+                        <span
+                          className="w-2.5 h-2.5 rounded-full border border-white/25 shrink-0"
+                          style={{ backgroundColor: opt.hex }}
+                        />
+                        <span>{opt.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
             <div className="space-y-1.5">
@@ -380,6 +677,17 @@ export function RepairFormSheet({
                 placeholder="Opcional"
                 className="w-full min-h-[46px] px-3.5 rounded-xl bg-[#0D0D11] border border-[#26262E] text-white placeholder:text-zinc-500 text-sm font-mono-tabular focus:outline-none focus:border-[#D4AF37]"
               />
+              {imeiStockMatch && (
+                <button
+                  type="button"
+                  onClick={() => applyStockDevice(imeiStockMatch)}
+                  className="w-full text-left px-2.5 py-2 rounded-lg bg-emerald-500/12 border border-emerald-500/35 text-[11px] text-emerald-300 hover:bg-emerald-500/20 transition-colors"
+                >
+                  Encontrado no estoque: <strong>{imeiStockMatch.model}</strong> (
+                  {formatStorage(imeiStockMatch.storageGb)} · {imeiStockMatch.color}). Toque para
+                  preencher.
+                </button>
+              )}
             </div>
           </div>
 

@@ -21,6 +21,12 @@ export interface NiimbotPrintPreferences {
   directionOverride: NiimbotDirectionOverride;
   dpiOverride: NiimbotDpiOverride;
   flip180: boolean;
+  /** Inner artwork scale (0.65–1.0). Default 0.86 leaves clean margins on all sides. */
+  contentScale: number;
+  /** Horizontal alignment adjustment in millimeters (-5 to +5). */
+  offsetXmm: number;
+  /** Vertical alignment adjustment in millimeters (-5 to +5). */
+  offsetYmm: number;
 }
 
 export const DEFAULT_NIIMBOT_PRINT_PREFS: NiimbotPrintPreferences = {
@@ -30,9 +36,17 @@ export const DEFAULT_NIIMBOT_PRINT_PREFS: NiimbotPrintPreferences = {
   directionOverride: 'auto',
   dpiOverride: 'auto',
   flip180: false,
+  contentScale: 0.86,
+  offsetXmm: 0,
+  offsetYmm: 0,
 };
 
 const PREFS_STORAGE_KEY = 'luccacell.niimbot.printPrefs.v1';
+
+function clampNumber(value: unknown, min: number, max: number, fallback: number): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return fallback;
+  return Math.max(min, Math.min(max, value));
+}
 
 export function loadNiimbotPrintPrefs(): NiimbotPrintPreferences {
   try {
@@ -53,6 +67,9 @@ export function loadNiimbotPrintPrefs(): NiimbotPrintPreferences {
       directionOverride: parsed.directionOverride || 'auto',
       dpiOverride: parsed.dpiOverride === 203 || parsed.dpiOverride === 300 ? parsed.dpiOverride : 'auto',
       flip180: Boolean(parsed.flip180),
+      contentScale: clampNumber(parsed.contentScale, 0.65, 1, DEFAULT_NIIMBOT_PRINT_PREFS.contentScale),
+      offsetXmm: clampNumber(parsed.offsetXmm, -5, 5, DEFAULT_NIIMBOT_PRINT_PREFS.offsetXmm),
+      offsetYmm: clampNumber(parsed.offsetYmm, -5, 5, DEFAULT_NIIMBOT_PRINT_PREFS.offsetYmm),
     };
   } catch {
     return DEFAULT_NIIMBOT_PRINT_PREFS;
