@@ -19,6 +19,7 @@ import {
   formatPhoneBR,
   formatStorage,
   isAppleModel,
+  parseBRLInput,
   REPAIR_STATUS_LABELS,
   REPAIR_STATUS_ORDER,
 } from '../utils/formatters';
@@ -44,6 +45,7 @@ interface RepairFormSheetProps {
   onClose: () => void;
   onCreated: (created: CreatedRepairResult) => void;
   onUpdated: (msg: string) => void;
+  onDelivered?: (repair: RepairOrder) => void;
   onError: (msg: string) => void;
 }
 
@@ -148,6 +150,7 @@ export function RepairFormSheet({
   onClose,
   onCreated,
   onUpdated,
+  onDelivered,
   onError,
 }: RepairFormSheetProps) {
   const { profile } = useAuth();
@@ -317,9 +320,8 @@ export function RepairFormSheet({
   if (!open || !profile) return null;
 
   const parsePrice = (raw: string): number | undefined => {
-    const clean = raw.trim().replace(/\s/g, '').replace(',', '.');
-    if (!clean) return undefined;
-    const n = Number(clean);
+    if (!raw.trim()) return undefined;
+    const n = parseBRLInput(raw);
     return Number.isFinite(n) && n >= 0 ? n : undefined;
   };
 
@@ -388,12 +390,32 @@ export function RepairFormSheet({
     try {
       if (editingRepair) {
         const result = await updateRepairOrder(editingRepair, payload, settings, actor);
+        if (editingRepair.status !== 'entregue' && payload.status === 'entregue') {
+          onDelivered?.({
+            ...editingRepair,
+            customerName: payload.customerName,
+            customerPhone: payload.customerPhone,
+            deviceModel: payload.deviceModel,
+            deviceStorageGb: payload.deviceStorageGb,
+            deviceColor: payload.deviceColor,
+            imei: payload.imei,
+            problemDescription: payload.problemDescription,
+            publicNotes: payload.publicNotes,
+            internalNotes: payload.internalNotes,
+            status: 'entregue',
+            estimatedPrice: payload.estimatedPrice,
+            finalPrice: payload.finalPrice,
+            warrantyDays: payload.warrantyDays,
+            estimatedReadyLabel: payload.estimatedReadyLabel,
+          });
+        }
         onUpdated(
           result.warning || `OS ${editingRepair.orderCode} atualizada com sucesso.`
         );
       } else {
         const created = await createRepairOrder(payload, settings, actor);
         if (pendingPhotos.length > 0) {
+          let failedPhotos = 0;
           for (const photo of pendingPhotos) {
             try {
               await addRepairPhoto(
@@ -407,8 +429,13 @@ export function RepairFormSheet({
                 actor
               );
             } catch {
-              onError('A OS foi criada, mas uma das fotos não pôde ser enviada.');
+              failedPhotos += 1;
             }
+          }
+          if (failedPhotos > 0) {
+            onError(
+              `OS criada, mas ${failedPhotos} foto(s) não puderam ser enviadas. Adicione-as dentro da OS.`
+            );
           }
         }
         onCreated(created);
@@ -782,6 +809,7 @@ export function RepairFormSheet({
                 min={0}
                 max={SCHEMA_LIMITS.WARRANTY_DAYS_MAX}
                 value={warrantyDays}
+                onWheel={(e) => e.currentTarget.blur()}
                 onChange={(e) => setWarrantyDays(e.target.value)}
                 className="w-full min-h-[46px] px-3 rounded-xl bg-[#0D0D11] border border-[#26262E] text-white placeholder:text-zinc-500 text-sm font-mono-tabular focus:outline-none focus:border-[#D4AF37]"
               />

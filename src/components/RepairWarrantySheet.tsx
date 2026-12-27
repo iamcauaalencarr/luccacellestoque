@@ -89,13 +89,12 @@ export function RepairWarrantySheet({
 
   const handleSendPdfToClient = async () => {
     setGeneratingPdf(true);
+    let generated: { blob: Blob; filename: string } | null = null;
     try {
-      const { blob, filename } = buildRepairWarrantyPdfBlob(
-        repair,
-        settings,
-        deliveredAtFallback
-      );
-      const pdfFile = new File([blob], filename, { type: 'application/pdf' });
+      generated = buildRepairWarrantyPdfBlob(repair, settings, deliveredAtFallback);
+      const pdfFile = new File([generated.blob], generated.filename, {
+        type: 'application/pdf',
+      });
 
       if (
         typeof navigator !== 'undefined' &&
@@ -110,26 +109,21 @@ export function RepairWarrantySheet({
         });
         onNotify('success', 'PDF da garantia enviado para compartilhamento!');
       } else {
-        triggerBlobDownload(blob, filename);
+        triggerBlobDownload(generated.blob, generated.filename);
         onNotify(
           'info',
-          `PDF ${filename} baixado! Anexe o arquivo na conversa do WhatsApp do cliente.`
+          `PDF ${generated.filename} baixado! Anexe o arquivo na conversa do WhatsApp do cliente.`
         );
       }
     } catch (err) {
       if ((err as { name?: string })?.name !== 'AbortError') {
-        try {
-          const { blob, filename } = buildRepairWarrantyPdfBlob(
-            repair,
-            settings,
-            deliveredAtFallback
-          );
-          triggerBlobDownload(blob, filename);
+        if (generated) {
+          triggerBlobDownload(generated.blob, generated.filename);
           onNotify(
             'info',
-            `PDF ${filename} baixado! Envie o arquivo no WhatsApp do cliente.`
+            `PDF ${generated.filename} baixado! Envie o arquivo no WhatsApp do cliente.`
           );
-        } catch {
+        } else {
           onNotify('error', 'Não foi possível gerar ou compartilhar o PDF.');
         }
       }

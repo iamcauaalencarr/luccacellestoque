@@ -28,6 +28,10 @@ export function BarcodeScannerSheet({
 }: BarcodeScannerSheetProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const onDetectedRef = useRef(onDetected);
+  const onCloseRef = useRef(onClose);
+  onDetectedRef.current = onDetected;
+  onCloseRef.current = onClose;
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [scannerSupported, setScannerSupported] = useState<boolean>(true);
   const [manualCode, setManualCode] = useState('');
@@ -93,8 +97,8 @@ export function BarcodeScannerSheet({
               if (hit?.rawValue) {
                 const cleaned = formatImei(hit.rawValue);
                 if (cleaned.length >= 4) {
-                  onDetected(cleaned);
-                  onClose();
+                  onDetectedRef.current(cleaned);
+                  onCloseRef.current();
                   return;
                 }
               }
@@ -124,16 +128,16 @@ export function BarcodeScannerSheet({
         streamRef.current = null;
       }
     };
-  }, [open, onDetected, onClose]);
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') onCloseRef.current();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, onClose]);
+  }, [open]);
 
   if (!open) return null;
 

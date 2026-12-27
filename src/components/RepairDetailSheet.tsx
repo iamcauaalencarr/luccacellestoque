@@ -72,6 +72,7 @@ export function RepairDetailSheet({
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [managingLink, setManagingLink] = useState<'revoke' | 'rotate' | null>(null);
+  const [confirmLinkAction, setConfirmLinkAction] = useState<'revoke' | 'rotate' | null>(null);
   const [warrantyModal, setWarrantyModal] = useState<{
     open: boolean;
     justDelivered: boolean;
@@ -84,6 +85,7 @@ export function RepairDetailSheet({
     setConfirmDelete(false);
     setCopied(false);
     setManagingLink(null);
+    setConfirmLinkAction(null);
     setWarrantyModal({ open: false, justDelivered: false, deliveredAtFallback: null });
   }, [repair?.id]);
 
@@ -106,8 +108,12 @@ export function RepairDetailSheet({
   const isExpired = isTrackingExpired({ expiresAt: repair.trackingExpiresAt });
   const expiresDate = timestampToDate(repair.trackingExpiresAt);
   const trackingUrl = repair.trackingToken ? buildRepairTrackingUrl(repair.trackingToken) : '';
+  const canShareLegacyUrl = isLegacyLink && !isRevoked && !isExpired && Boolean(trackingUrl);
   const whatsappMessage = buildRepairWhatsAppMessage(
-    repair,
+    {
+      ...repair,
+      trackingToken: canShareLegacyUrl ? repair.trackingToken : undefined,
+    },
     settings.storeName || 'Lucca Cell',
     settings.storeAddress
   );
@@ -115,7 +121,7 @@ export function RepairDetailSheet({
   const displayedPrice = repair.finalPrice ?? repair.estimatedPrice;
 
   const handleCopyLink = async () => {
-    if (!trackingUrl) return;
+    if (!canShareLegacyUrl) return;
     try {
       await navigator.clipboard.writeText(trackingUrl);
       setCopied(true);
@@ -127,6 +133,7 @@ export function RepairDetailSheet({
   };
 
   const handleRevokeLink = async () => {
+    setConfirmLinkAction(null);
     setManagingLink('revoke');
     try {
       await revokeRepairTrackingLink(repair, {
@@ -143,6 +150,7 @@ export function RepairDetailSheet({
   };
 
   const handleRotateLink = async () => {
+    setConfirmLinkAction(null);
     setManagingLink('rotate');
     try {
       const result = await rotateRepairTrackingLink(repair, settings, {
@@ -319,29 +327,35 @@ export function RepairDetailSheet({
 
             {isLegacyLink ? (
               <>
-                <div className="flex items-center gap-2 rounded-xl bg-[#16161C] border border-[#26262E] px-3 py-2.5">
-                  <span className="text-xs font-mono-tabular text-zinc-300 truncate flex-1 select-all">
-                    {trackingUrl}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={handleCopyLink}
-                    aria-label="Copiar link"
-                    className="shrink-0 min-h-[34px] px-3 rounded-lg bg-[#22222C] hover:bg-[#2C2C38] text-white text-xs font-medium flex items-center gap-1.5 transition-colors"
-                  >
-                    {copied ? (
-                      <>
-                        <Check className="w-3.5 h-3.5 text-emerald-400" />
-                        <span>Copiado</span>
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="w-3.5 h-3.5" />
-                        <span>Copiar</span>
-                      </>
-                    )}
-                  </button>
-                </div>
+                {canShareLegacyUrl ? (
+                  <div className="flex items-center gap-2 rounded-xl bg-[#16161C] border border-[#26262E] px-3 py-2.5">
+                    <span className="text-xs font-mono-tabular text-zinc-300 truncate flex-1 select-all">
+                      {trackingUrl}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleCopyLink}
+                      aria-label="Copiar link"
+                      className="shrink-0 min-h-[34px] px-3 rounded-lg bg-[#22222C] hover:bg-[#2C2C38] text-white text-xs font-medium flex items-center gap-1.5 transition-colors"
+                    >
+                      {copied ? (
+                        <>
+                          <Check className="w-3.5 h-3.5 text-emerald-400" />
+                          <span>Copiado</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-3.5 h-3.5" />
+                          <span>Copiar</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                ) : (
+                  <div className="rounded-xl bg-red-500/10 border border-red-500/30 px-3 py-2.5 text-xs text-red-200">
+                    Este link legado está {isRevoked ? 'revogado' : 'expirado'} e não pode mais ser compartilhado.
+                  </div>
+                )}
 
                 <div className="rounded-xl bg-amber-500/10 border border-amber-500/30 p-3 flex items-start gap-2.5">
                   <ShieldAlert className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
@@ -385,7 +399,7 @@ export function RepairDetailSheet({
                   <span className="truncate">
                     {repair.status === 'pronto'
                       ? 'Avisar que ficou pronto'
-                      : isLegacyLink
+                      : canShareLegacyUrl
                         ? 'Enviar no WhatsApp'
                         : 'Atualizar no WhatsApp'}
                   </span>
@@ -396,7 +410,7 @@ export function RepairDetailSheet({
                 </span>
               )}
 
-              {isLegacyLink && trackingUrl ? (
+              {canShareLegacyUrl ? (
                 <a
                   href={trackingUrl}
                   target="_blank"
@@ -410,7 +424,7 @@ export function RepairDetailSheet({
                 <button
                   type="button"
                   disabled={Boolean(managingLink)}
-                  onClick={handleRotateLink}
+                  onClick={() => setConfirmLinkAction('rotate')}
                   className="min-h-[44px] px-3 rounded-xl bg-[#D4AF37]/15 hover:bg-[#D4AF37]/25 border border-[#D4AF37]/40 text-[#D4AF37] text-xs font-semibold flex items-center justify-center gap-2 transition-colors disabled:opacity-60"
                 >
                   <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${managingLink === 'rotate' ? 'animate-spin' : ''}`} />
@@ -419,12 +433,56 @@ export function RepairDetailSheet({
               )}
             </div>
 
+            {confirmLinkAction && (
+              <div className={`rounded-xl border p-3 space-y-2.5 ${
+                confirmLinkAction === 'revoke'
+                  ? 'bg-red-500/10 border-red-500/35'
+                  : 'bg-amber-500/10 border-amber-500/35'
+              }`}>
+                <p className={`text-xs leading-relaxed ${
+                  confirmLinkAction === 'revoke' ? 'text-red-100' : 'text-amber-100'
+                }`}>
+                  {confirmLinkAction === 'revoke'
+                    ? 'Revogar este link imediatamente? O cliente perderá o acesso ao acompanhamento online.'
+                    : isLegacyLink
+                      ? 'Migrar esta OS para um novo link seguro SHA-256? O link legado atual será desativado.'
+                      : 'Gerar um novo link seguro? O link anterior será desativado imediatamente.'}
+                </p>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={Boolean(managingLink)}
+                    onClick={confirmLinkAction === 'revoke' ? handleRevokeLink : handleRotateLink}
+                    className={`min-h-[38px] px-3.5 rounded-lg text-xs font-semibold transition-colors disabled:opacity-60 ${
+                      confirmLinkAction === 'revoke'
+                        ? 'bg-red-600 hover:bg-red-500 text-white'
+                        : 'bg-[#D4AF37] hover:bg-[#E5C158] text-black'
+                    }`}
+                  >
+                    {confirmLinkAction === 'revoke'
+                      ? 'Confirmar revogação'
+                      : isLegacyLink
+                        ? 'Confirmar migração'
+                        : 'Confirmar novo link'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={Boolean(managingLink)}
+                    onClick={() => setConfirmLinkAction(null)}
+                    className="min-h-[38px] px-3 rounded-lg bg-[#1A1A20] hover:bg-[#25252E] text-zinc-200 text-xs"
+                  >
+                    Cancelar
+                  </button>
+                </div>
+              </div>
+            )}
+
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              {isLegacyLink && (
+              {canShareLegacyUrl && (
                 <button
                   type="button"
                   disabled={Boolean(managingLink)}
-                  onClick={handleRotateLink}
+                  onClick={() => setConfirmLinkAction('rotate')}
                   className="min-h-[40px] px-3 rounded-xl bg-[#D4AF37]/15 hover:bg-[#D4AF37]/25 border border-[#D4AF37]/40 text-[#D4AF37] text-xs font-semibold flex items-center justify-center gap-2 transition-colors disabled:opacity-60"
                 >
                   <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${managingLink === 'rotate' ? 'animate-spin' : ''}`} />
@@ -436,9 +494,9 @@ export function RepairDetailSheet({
                 <button
                   type="button"
                   disabled={Boolean(managingLink)}
-                  onClick={handleRevokeLink}
+                  onClick={() => setConfirmLinkAction('revoke')}
                   className={`min-h-[40px] px-3 rounded-xl bg-red-500/10 hover:bg-red-500/20 border border-red-500/30 text-red-300 text-xs font-semibold flex items-center justify-center gap-2 transition-colors disabled:opacity-60 ${
-                    isLegacyLink ? '' : 'sm:col-span-2'
+                    canShareLegacyUrl ? '' : 'sm:col-span-2'
                   }`}
                 >
                   <ShieldOff className="w-3.5 h-3.5 shrink-0" />
@@ -556,12 +614,17 @@ export function RepairDetailSheet({
 
             <div className="flex flex-wrap gap-3 text-xs text-zinc-400 pt-1">
               {repair.estimatedReadyLabel && <span>Previsão: {repair.estimatedReadyLabel}</span>}
-              {repair.warrantyDays !== undefined && repair.warrantyDays > 0 && (
+              {repair.warrantyDays === undefined ? (
+                <span className="inline-flex items-center gap-1">
+                  <ShieldCheck className="w-3.5 h-3.5 text-[#D4AF37]" />
+                  90 dias de garantia (padrão)
+                </span>
+              ) : repair.warrantyDays > 0 ? (
                 <span className="inline-flex items-center gap-1">
                   <ShieldCheck className="w-3.5 h-3.5 text-[#D4AF37]" />
                   {repair.warrantyDays} dias de garantia
                 </span>
-              )}
+              ) : null}
               <span>Aberta em {formatTimestamp(repair.createdAt)}</span>
             </div>
           </div>

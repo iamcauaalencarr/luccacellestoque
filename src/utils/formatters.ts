@@ -24,6 +24,23 @@ export function formatBRL(value: number): string {
   }).format(value);
 }
 
+export function parseBRLInput(raw: string): number {
+  const cleaned = String(raw || '')
+    .trim()
+    .replace(/R\$/gi, '')
+    .replace(/\s+/g, '');
+  if (!cleaned) return Number.NaN;
+  let normalized = cleaned;
+  if (cleaned.includes(',')) {
+    normalized = cleaned.replace(/\./g, '').replace(',', '.');
+  } else if (/^\d{1,3}(\.\d{3})+$/.test(cleaned)) {
+    normalized = cleaned.replace(/\./g, '');
+  }
+  if (!/^-?\d+(\.\d+)?$/.test(normalized)) return Number.NaN;
+  const parsed = Number(normalized);
+  return Number.isFinite(parsed) ? parsed : Number.NaN;
+}
+
 export function formatStorage(gb: number): string {
   if (gb >= 1024 && gb % 1024 === 0) {
     return `${gb / 1024} TB`;
@@ -55,7 +72,7 @@ export function formatPhoneBR(raw: string): string {
 export function buildWhatsAppUrl(phone?: string | null, text?: string): string | null {
   if (!phone) return null;
   let digits = phone.replace(/\D/g, '');
-  if (digits.length < 8) return null;
+  if (digits.length < 10) return null;
   if (digits.length === 10 || digits.length === 11) {
     digits = `55${digits}`;
   }
@@ -172,10 +189,11 @@ export function getWarrantyInfo(
   const start =
     createdAt instanceof Date
       ? createdAt
-      : createdAt
+      : createdAt && typeof createdAt.toDate === 'function'
         ? createdAt.toDate()
         : new Date();
-  const expiresAt = new Date(start.getTime() + days * 24 * 60 * 60 * 1000);
+  const safeStart = Number.isNaN(start.getTime()) ? new Date() : start;
+  const expiresAt = new Date(safeStart.getTime() + days * 24 * 60 * 60 * 1000);
   const now = new Date();
   const diffMs = expiresAt.getTime() - now.getTime();
   const daysRemaining = Math.ceil(diffMs / (24 * 60 * 60 * 1000));
@@ -189,7 +207,7 @@ export function getWarrantyInfo(
     days,
     expiresAt,
     formattedEnd,
-    isActive: days > 0 && diffMs >= 0,
+    isActive: days > 0 && diffMs > 0,
     daysRemaining: Math.max(0, daysRemaining),
   };
 }
@@ -300,9 +318,10 @@ export function formatDeviceModelName(raw: string): string {
     .join(' ');
 }
 
-export function formatTimestamp(ts?: Timestamp | null, includeSeconds = false): string {
+export function formatTimestamp(ts?: Timestamp | Date | null, includeSeconds = false): string {
   if (!ts) return 'Agora';
-  const date = ts.toDate();
+  const date = ts instanceof Date ? ts : typeof ts.toDate === 'function' ? ts.toDate() : null;
+  if (!date || Number.isNaN(date.getTime())) return 'Agora';
   return new Intl.DateTimeFormat('pt-BR', {
     day: '2-digit',
     month: '2-digit',
@@ -313,9 +332,10 @@ export function formatTimestamp(ts?: Timestamp | null, includeSeconds = false): 
   }).format(date);
 }
 
-export function formatShortDate(ts?: Timestamp | null): string {
+export function formatShortDate(ts?: Timestamp | Date | null): string {
   if (!ts) return 'Hoje';
-  const date = ts.toDate();
+  const date = ts instanceof Date ? ts : typeof ts.toDate === 'function' ? ts.toDate() : null;
+  if (!date || Number.isNaN(date.getTime())) return 'Hoje';
   return new Intl.DateTimeFormat('pt-BR', {
     day: '2-digit',
     month: 'short',
@@ -372,8 +392,8 @@ export function formatPaymentBreakdown(pb?: PaymentBreakdown | null): string {
 
 export function isAppleModel(model?: string | null): boolean {
   const clean = (model || '').trim();
-  if (!clean) return true;
-  return /\b(iphone|ipad|apple)\b/i.test(clean);
+  if (!clean) return false;
+  return /\b(iphone|ipad|ipod|imac|macbook|airpods|airtag|apple\s*watch|apple)\b/i.test(clean);
 }
 
 export const REPAIR_STATUS_ORDER: RepairStatus[] = [
@@ -480,6 +500,18 @@ export function buildRepairWhatsAppMessage(
     ].join('\n');
   }
 
+  if (repair.status === 'cancelado') {
+    return [
+      `Olá, ${firstName}!`,
+      `A ordem de serviço do seu *${repair.deviceModel}* (${repair.orderCode}) na *${storeName}* foi *cancelada*.`,
+      ...(storeAddress?.trim() ? [`Endereço para dúvidas ou retirada: ${storeAddress.trim()}`] : []),
+      ...(url ? ['', 'Detalhes da OS:', url] : []),
+    ].join('\n');
+  }
+
+  const hasFinalPrice = repair.finalPrice !== undefined && repair.finalPrice > 0;
+  const priceLabel = hasFinalPrice ? 'Valor final:' : 'Valor previsto:';
+
   const lines = [
     `Olá, ${firstName}!`,
     url
@@ -488,7 +520,7 @@ export function buildRepairWhatsAppMessage(
     ...(url ? ['', url] : []),
     '',
     `Status atual: *${REPAIR_STATUS_LABELS[repair.status]}*`,
-    ...(price && price > 0 ? [`Valor previsto: *${formatBRL(price)}*`] : []),
+    ...(price && price > 0 ? [`${priceLabel} *${formatBRL(price)}*`] : []),
     '',
     'Você será avisado assim que estiver pronto para retirada.',
   ];

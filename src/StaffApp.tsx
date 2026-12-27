@@ -48,6 +48,7 @@ import { SaleSimulatorSheet } from './components/SaleSimulatorSheet';
 import { RepairsView } from './components/RepairsView';
 import { RepairFormSheet } from './components/RepairFormSheet';
 import { RepairDetailSheet } from './components/RepairDetailSheet';
+import { RepairWarrantySheet } from './components/RepairWarrantySheet';
 import { OneTimeLinkModal, type OneTimeSharePayload } from './components/OneTimeLinkModal';
 import { BrandLogo } from './components/BrandLogo';
 
@@ -106,6 +107,11 @@ function MainShell() {
   const [warrantyTarget, setWarrantyTarget] = useState<{
     sale: SaleRecord;
     justCompleted?: boolean;
+  } | null>(null);
+  const [repairWarrantyTarget, setRepairWarrantyTarget] = useState<{
+    repair: RepairOrder;
+    justDelivered?: boolean;
+    deliveredAtFallback?: Date | null;
   } | null>(null);
   const [simulatorOpen, setSimulatorOpen] = useState(false);
   const [simulatorDevice, setSimulatorDevice] = useState<DeviceItem | null>(null);
@@ -166,7 +172,7 @@ function MainShell() {
     setLoadingData(true);
     setLoadingRepairs(true);
 
-    const repairsQuery = query(collection(db, 'repairs'), orderBy('createdAt', 'desc'));
+    const repairsQuery = query(collection(db, 'repairs'), orderBy('createdAt', 'desc'), limit(500));
     const unsubRepairs = onSnapshot(
       repairsQuery,
       (snap) => {
@@ -181,7 +187,7 @@ function MainShell() {
       }
     );
 
-    const devicesQuery = query(collection(db, 'devices'), orderBy('createdAt', 'desc'));
+    const devicesQuery = query(collection(db, 'devices'), orderBy('createdAt', 'desc'), limit(500));
     const unsubDevices = onSnapshot(
       devicesQuery,
       (snap) => {
@@ -197,11 +203,12 @@ function MainShell() {
     );
 
     const salesQuery = isAdmin
-      ? query(collection(db, 'sales'), orderBy('createdAt', 'desc'))
+      ? query(collection(db, 'sales'), orderBy('createdAt', 'desc'), limit(500))
       : query(
           collection(db, 'sales'),
           where('sellerId', '==', profile.uid),
-          orderBy('createdAt', 'desc')
+          orderBy('createdAt', 'desc'),
+          limit(500)
         );
 
     const unsubSales = onSnapshot(
@@ -216,7 +223,11 @@ function MainShell() {
       }
     );
 
-    const staffQuery = query(collection(db, 'staffDirectory'), orderBy('displayName', 'asc'));
+    const staffQuery = query(
+      collection(db, 'staffDirectory'),
+      orderBy('displayName', 'asc'),
+      limit(100)
+    );
     const unsubStaff = onSnapshot(
       staffQuery,
       (snap) => {
@@ -534,6 +545,13 @@ function MainShell() {
                   setRepairFormOpen(true);
                 }}
                 onSelectRepair={(repair) => setSelectedRepairId(repair.id)}
+                onDelivered={(repair) =>
+                  setRepairWarrantyTarget({
+                    repair,
+                    justDelivered: true,
+                    deliveredAtFallback: new Date(),
+                  })
+                }
                 onNotify={notify}
               />
             )}
@@ -684,6 +702,11 @@ function MainShell() {
           settings={settings}
           onClose={() => setSellingDevice(null)}
           onSuccess={(msg) => notify('success', msg)}
+          onSaleCompleted={(sale) => {
+            if (userPrefs.autoOpenWarrantyAfterSale) {
+              setWarrantyTarget({ sale, justCompleted: true });
+            }
+          }}
           onError={(msg) => notify('error', msg)}
         />
 
@@ -747,6 +770,15 @@ function MainShell() {
         onNotify={notify}
       />
 
+      <RepairWarrantySheet
+        repair={repairWarrantyTarget?.repair || null}
+        settings={settings}
+        justDelivered={repairWarrantyTarget?.justDelivered}
+        deliveredAtFallback={repairWarrantyTarget?.deliveredAtFallback}
+        onClose={() => setRepairWarrantyTarget(null)}
+        onNotify={notify}
+      />
+
       <GoogleUsernameModal
         open={needsGoogleUsernameSetup}
         profile={profile}
@@ -797,6 +829,13 @@ function MainShell() {
           notify('success', `OS ${created.orderCode} criada com link seguro.`);
         }}
         onUpdated={(msg) => notify('success', msg)}
+        onDelivered={(repair) =>
+          setRepairWarrantyTarget({
+            repair,
+            justDelivered: true,
+            deliveredAtFallback: new Date(),
+          })
+        }
         onError={(msg) => notify('error', msg)}
       />
 

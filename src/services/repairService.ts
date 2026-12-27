@@ -556,15 +556,12 @@ export async function updateRepairOrder(
     trackingUpdate.estimatedReadyLabel = deleteField();
   }
 
-  if (storePhone) {
-    trackingUpdate.storePhone = storePhone;
-  }
-  if (storeAddress) {
-    trackingUpdate.storeAddress = storeAddress;
-  }
-  if (warrantyTerms) {
-    trackingUpdate.warrantyTerms = warrantyTerms;
-  }
+  trackingUpdate.storePhone = storePhone ? storePhone : deleteField();
+  trackingUpdate.storeAddress = storeAddress ? storeAddress : deleteField();
+  trackingUpdate.warrantyTerms = warrantyTerms ? warrantyTerms : deleteField();
+
+  const isTerminal = status === 'entregue' || status === 'cancelado';
+  const wasTerminal = existing.status === 'entregue' || existing.status === 'cancelado';
 
   if (status === 'pronto' && existing.status !== 'pronto') {
     repairUpdate.readyAt = serverTimestamp();
@@ -576,6 +573,18 @@ export async function updateRepairOrder(
     repairUpdate.trackingExpiresAt = deliveredExpiry;
     trackingUpdate.deliveredAt = serverTimestamp();
     trackingUpdate.expiresAt = deliveredExpiry;
+  } else if (status === 'cancelado' && existing.status !== 'cancelado') {
+    const cancelledExpiry = Timestamp.fromDate(computeTrackingExpiry('cancelado'));
+    repairUpdate.trackingExpiresAt = cancelledExpiry;
+    trackingUpdate.expiresAt = cancelledExpiry;
+  } else if (wasTerminal && !isTerminal) {
+    const activeExpiry = Timestamp.fromDate(computeTrackingExpiry(status));
+    if (existing.deliveredAt) {
+      repairUpdate.deliveredAt = deleteField();
+      trackingUpdate.deliveredAt = deleteField();
+    }
+    repairUpdate.trackingExpiresAt = activeExpiry;
+    trackingUpdate.expiresAt = activeExpiry;
   }
 
   // Step 1: Update primary repair order document
@@ -605,6 +614,12 @@ export async function updateRepairOrder(
           existing.orderCode || 'OS-000',
           SCHEMA_LIMITS.REPAIR_ORDER_CODE_MAX
         );
+        const fallbackExpiry =
+          status === 'entregue' || status === 'cancelado'
+            ? Timestamp.fromDate(computeTrackingExpiry(status))
+            : existing.trackingExpiresAt && !wasTerminal
+              ? existing.trackingExpiresAt
+              : Timestamp.fromDate(computeTrackingExpiry(status));
         await setDoc(trackingRef, {
           orderCode: safeOrderCode.length >= 3 ? safeOrderCode : 'OS-000',
           customerFirstName: getFirstName(customerName),
@@ -619,10 +634,25 @@ export async function updateRepairOrder(
           ...(warrantyDays !== undefined ? { warrantyDays } : {}),
           ...(warrantyTerms ? { warrantyTerms } : {}),
           ...(estimatedReadyLabel ? { estimatedReadyLabel } : {}),
+          ...(existing.shareChecklist && existing.entryChecklist
+            ? { entryChecklist: existing.entryChecklist }
+            : {}),
+          ...(existing.shareChecklist && existing.exitChecklist
+            ? { exitChecklist: existing.exitChecklist }
+            : {}),
+          ...(existing.shareChecklist && existing.entryChecklistNote
+            ? { entryChecklistNote: existing.entryChecklistNote }
+            : {}),
+          ...(existing.shareChecklist && existing.exitChecklistNote
+            ? { exitChecklistNote: existing.exitChecklistNote }
+            : {}),
           storeName,
           ...(storePhone ? { storePhone } : {}),
           ...(storeAddress ? { storeAddress } : {}),
           timeline,
+          revoked: existing.trackingRevoked === true,
+          expiresAt: fallbackExpiry,
+          tokenVersion: existing.trackingVersion ?? 2,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
           ...(status === 'pronto' ? { readyAt: serverTimestamp() } : {}),
@@ -699,8 +729,11 @@ export async function updateRepairStatus(
     ? doc(db, 'repairTracking', trackingDocId)
     : null;
   const auditRef = doc(collection(db, 'auditLogs'));
-  const deliveredExpiry =
-    nextStatus === 'entregue' || nextStatus === 'cancelado'
+  const isTerminal = nextStatus === 'entregue' || nextStatus === 'cancelado';
+  const wasTerminal = existing.status === 'entregue' || existing.status === 'cancelado';
+  const nextExpiry = isTerminal
+    ? Timestamp.fromDate(computeTrackingExpiry(nextStatus))
+    : wasTerminal
       ? Timestamp.fromDate(computeTrackingExpiry(nextStatus))
       : null;
 
@@ -710,8 +743,12 @@ export async function updateRepairStatus(
     updatedAt: serverTimestamp(),
     ...(cleanNote ? { publicNotes: cleanNote } : {}),
     ...(nextStatus === 'pronto' ? { readyAt: serverTimestamp() } : {}),
-    ...(nextStatus === 'entregue' ? { deliveredAt: serverTimestamp() } : {}),
-    ...(deliveredExpiry ? { trackingExpiresAt: deliveredExpiry } : {}),
+    ...(nextStatus === 'entregue'
+      ? { deliveredAt: serverTimestamp() }
+      : wasTerminal && !isTerminal && existing.deliveredAt
+        ? { deliveredAt: deleteField() }
+        : {}),
+    ...(nextExpiry ? { trackingExpiresAt: nextExpiry } : {}),
   };
 
   // Step 1: Update primary repair order document
@@ -741,12 +778,16 @@ export async function updateRepairStatus(
           timeline,
           updatedAt: serverTimestamp(),
           ...(cleanNote ? { publicNotes: cleanNote } : {}),
-          ...(storePhone ? { storePhone } : {}),
-          ...(storeAddress ? { storeAddress } : {}),
-          ...(warrantyTerms ? { warrantyTerms } : {}),
+          storePhone: storePhone ? storePhone : deleteField(),
+          storeAddress: storeAddress ? storeAddress : deleteField(),
+          warrantyTerms: warrantyTerms ? warrantyTerms : deleteField(),
           ...(nextStatus === 'pronto' ? { readyAt: serverTimestamp() } : {}),
-          ...(nextStatus === 'entregue' ? { deliveredAt: serverTimestamp() } : {}),
-          ...(deliveredExpiry ? { expiresAt: deliveredExpiry } : {}),
+          ...(nextStatus === 'entregue'
+            ? { deliveredAt: serverTimestamp() }
+            : wasTerminal && !isTerminal && existing.deliveredAt
+              ? { deliveredAt: deleteField() }
+              : {}),
+          ...(nextExpiry ? { expiresAt: nextExpiry } : {}),
         };
         await updateDoc(trackingRef, trackingUpdate);
       } else {
@@ -792,10 +833,28 @@ export async function updateRepairStatus(
           ...(safeWarranty !== undefined ? { warrantyDays: safeWarranty } : {}),
           ...(warrantyTerms ? { warrantyTerms } : {}),
           ...(safeReadyLabel ? { estimatedReadyLabel: safeReadyLabel } : {}),
+          ...(existing.shareChecklist && existing.entryChecklist
+            ? { entryChecklist: existing.entryChecklist }
+            : {}),
+          ...(existing.shareChecklist && existing.exitChecklist
+            ? { exitChecklist: existing.exitChecklist }
+            : {}),
+          ...(existing.shareChecklist && existing.entryChecklistNote
+            ? { entryChecklistNote: existing.entryChecklistNote }
+            : {}),
+          ...(existing.shareChecklist && existing.exitChecklistNote
+            ? { exitChecklistNote: existing.exitChecklistNote }
+            : {}),
           storeName,
           ...(storePhone ? { storePhone } : {}),
           ...(storeAddress ? { storeAddress } : {}),
           timeline,
+          revoked: existing.trackingRevoked === true,
+          expiresAt:
+            nextExpiry ??
+            existing.trackingExpiresAt ??
+            Timestamp.fromDate(computeTrackingExpiry(nextStatus)),
+          tokenVersion: existing.trackingVersion ?? 2,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
           ...(nextStatus === 'pronto' ? { readyAt: serverTimestamp() } : {}),
@@ -1084,6 +1143,26 @@ export async function rotateRepairTrackingLink(
     }
   } catch (err) {
     logFirestoreError(err, OperationType.WRITE, `repairTracking/${newHash}/photos`);
+  }
+
+  // Best-effort cleanup of photos under the previous tracking doc
+  if (isValidTrackingTokenSyntax(oldTrackingDocId) && oldTrackingDocId !== newHash) {
+    try {
+      while (true) {
+        const oldPhotosSnap = await getDocs(
+          query(collection(db, 'repairTracking', oldTrackingDocId, 'photos'), limit(25))
+        );
+        if (oldPhotosSnap.empty) break;
+        const delBatch = writeBatch(db);
+        for (const oldDoc of oldPhotosSnap.docs) {
+          delBatch.delete(oldDoc.ref);
+        }
+        await delBatch.commit();
+        if (oldPhotosSnap.size < 25) break;
+      }
+    } catch (err) {
+      logFirestoreError(err, OperationType.DELETE, `repairTracking/${oldTrackingDocId}/photos`);
+    }
   }
 
   return {

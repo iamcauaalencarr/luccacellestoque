@@ -143,7 +143,12 @@ export function getElo12xLabelInfo(
 
 export function getDeviceShortCode(device: DeviceItem, prefix = 'LC'): string {
   const cleanPrefix = prefix.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 6) || 'LC';
-  return `${cleanPrefix}-${device.id.slice(0, 6).toUpperCase()}`;
+  const cleanImei = (device.imei || '').replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
+  const suffix =
+    cleanImei.length >= 6
+      ? cleanImei.slice(-6)
+      : device.id.slice(0, 8).toUpperCase();
+  return `${cleanPrefix}-${suffix}`;
 }
 
 function drawRoundedRect(
@@ -281,7 +286,10 @@ export function renderLabelToCanvas(
   const formattedModel = formatDeviceModelName(device.model);
   const formattedColor = formatTitleName(device.color);
   const conditionText = device.condition === 'lacrado' ? 'LACRADO' : 'SEMINOVO';
-  const specsText = `${formatStorage(device.storageGb)} · ${formattedColor} · Bat ${device.batteryHealth}%`;
+  const specsText =
+    device.condition === 'lacrado'
+      ? `${formatStorage(device.storageGb)} · ${formattedColor}`
+      : `${formatStorage(device.storageGb)} · ${formattedColor} · Bat ${device.batteryHealth}%`;
   const priceText = formatBRL(device.price);
   const shortCode = getDeviceShortCode(device, options.labelPrefix);
   const storeHeading = (options.storeName || 'LUCCA CELL').trim().toUpperCase() || 'LUCCA CELL';

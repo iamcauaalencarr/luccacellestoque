@@ -368,17 +368,27 @@ export function RepairTrackingPage({ trackingToken }: RepairTrackingPageProps) {
               Andamento
             </h2>
             <div className="relative flex items-start justify-between gap-1">
-              {/* Connecting bar */}
-              <div className="absolute top-3.5 left-4 right-4 h-0.5 bg-[#26262E]" aria-hidden="true" />
+              {/* Connecting bar spanning exact first-to-last circle centers */}
               <div
-                className={`absolute top-3.5 left-4 h-0.5 transition-all duration-500 ${
-                  isReady ? 'bg-emerald-400' : 'bg-[#D4AF37]'
-                }`}
+                className="absolute top-3.5 h-0.5 bg-[#26262E]"
                 style={{
-                  width: `${Math.max(0, Math.min(100, (currentStep / (TRACKING_STEPS.length - 1)) * 100)) * 0.88}%`,
+                  left: `${100 / (TRACKING_STEPS.length * 2)}%`,
+                  right: `${100 / (TRACKING_STEPS.length * 2)}%`,
                 }}
                 aria-hidden="true"
-              />
+              >
+                <div
+                  className={`h-full transition-all duration-500 ${
+                    isReady ? 'bg-emerald-400' : 'bg-[#D4AF37]'
+                  }`}
+                  style={{
+                    width: `${Math.max(
+                      0,
+                      Math.min(100, (currentStep / (TRACKING_STEPS.length - 1)) * 100)
+                    )}%`,
+                  }}
+                />
+              </div>
 
               {TRACKING_STEPS.map((step, idx) => {
                 const done = idx < currentStep;

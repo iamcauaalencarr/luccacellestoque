@@ -76,8 +76,16 @@ export function NiimbotLabelSheet({
     [device]
   );
 
+  const lastDeviceIdRef = useRef<string | null>(null);
+
   useEffect(() => {
-    if (!device) return;
+    if (!device) {
+      lastDeviceIdRef.current = null;
+      return;
+    }
+    if (lastDeviceIdRef.current === device.id) return;
+    lastDeviceIdRef.current = device.id;
+
     setPresetId(settings.defaultLabelPresetId);
     setStyleId(settings.defaultLabelStyleId);
     setShowStore(settings.labelShowStore);
@@ -387,7 +395,7 @@ export function NiimbotLabelSheet({
       {/* Screen Modal / Bottom Sheet */}
       <div
         onClick={(e) => {
-          if (e.target === e.currentTarget) onClose();
+          if (e.target === e.currentTarget && !isPrintingDirect) onClose();
         }}
         className="print:hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
         role="dialog"
@@ -408,9 +416,12 @@ export function NiimbotLabelSheet({
             </div>
             <button
               type="button"
-              onClick={onClose}
+              disabled={isPrintingDirect}
+              onClick={() => {
+                if (!isPrintingDirect) onClose();
+              }}
               aria-label="Fechar"
-              className="min-w-[44px] min-h-[44px] -mr-2 flex items-center justify-center text-zinc-400 hover:text-white rounded-xl shrink-0"
+              className="min-w-[44px] min-h-[44px] -mr-2 flex items-center justify-center text-zinc-400 hover:text-white disabled:opacity-40 rounded-xl shrink-0"
             >
               <X className="w-5 h-5" />
             </button>

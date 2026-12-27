@@ -1,6 +1,5 @@
 import {
   collection,
-  deleteDoc,
   doc,
   getDocs,
   limit,
@@ -8,8 +7,6 @@ import {
   orderBy,
   query,
   serverTimestamp,
-  setDoc,
-  updateDoc,
   writeBatch,
 } from 'firebase/firestore';
 import { db, handleFirestoreError, logFirestoreError, OperationType } from '../firebase';
@@ -182,28 +179,23 @@ export async function addRepairPhoto(
     createdAt: serverTimestamp(),
   };
 
-  try {
-    await setDoc(photoRef, repairPhotoPayload);
-  } catch (error) {
-    handleFirestoreError(error, OperationType.CREATE, `repairs/${repair.id}/photos/${photoRef.id}`);
-  }
+  const batch = writeBatch(db);
+  batch.set(photoRef, repairPhotoPayload);
 
   if (input.visibleToCustomer && trackingDocId) {
     const publicPhotoRef = doc(db, 'repairTracking', trackingDocId, 'photos', photoRef.id);
-    try {
-      await setDoc(publicPhotoRef, {
-        stage: input.stage,
-        ...(caption ? { caption } : {}),
-        dataUrl: input.dataUrl,
-        createdAt: serverTimestamp(),
-      });
-    } catch (error) {
-      logFirestoreError(
-        error,
-        OperationType.CREATE,
-        `repairTracking/${trackingDocId}/photos/${photoRef.id}`
-      );
-    }
+    batch.set(publicPhotoRef, {
+      stage: input.stage,
+      ...(caption ? { caption } : {}),
+      dataUrl: input.dataUrl,
+      createdAt: serverTimestamp(),
+    });
+  }
+
+  try {
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `repairs/${repair.id}/photos/${photoRef.id}`);
   }
 
   return photoRef.id;
@@ -216,34 +208,29 @@ export async function toggleRepairPhotoVisibility(
 ): Promise<void> {
   const photoRef = doc(db, 'repairs', repair.id, 'photos', photo.id);
   const trackingDocId = getRepairTrackingDocId(repair);
+  const batch = writeBatch(db);
 
-  try {
-    await updateDoc(photoRef, { visibleToCustomer });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, `repairs/${repair.id}/photos/${photo.id}`);
-  }
+  batch.update(photoRef, { visibleToCustomer });
 
-  if (!trackingDocId) return;
-  const publicPhotoRef = doc(db, 'repairTracking', trackingDocId, 'photos', photo.id);
-
-  try {
+  if (trackingDocId) {
+    const publicPhotoRef = doc(db, 'repairTracking', trackingDocId, 'photos', photo.id);
     if (visibleToCustomer) {
       const caption = clampCaption(photo.caption);
-      await setDoc(publicPhotoRef, {
+      batch.set(publicPhotoRef, {
         stage: photo.stage,
         ...(caption ? { caption } : {}),
         dataUrl: photo.dataUrl,
         createdAt: serverTimestamp(),
       });
     } else {
-      await deleteDoc(publicPhotoRef);
+      batch.delete(publicPhotoRef);
     }
+  }
+
+  try {
+    await batch.commit();
   } catch (error) {
-    logFirestoreError(
-      error,
-      visibleToCustomer ? OperationType.WRITE : OperationType.DELETE,
-      `repairTracking/${trackingDocId}/photos/${photo.id}`
-    );
+    handleFirestoreError(error, OperationType.UPDATE, `repairs/${repair.id}/photos/${photo.id}`);
   }
 }
 
@@ -253,20 +240,17 @@ export async function deleteRepairPhoto(
 ): Promise<void> {
   const photoRef = doc(db, 'repairs', repair.id, 'photos', photoId);
   const trackingDocId = getRepairTrackingDocId(repair);
+  const batch = writeBatch(db);
 
-  try {
-    await deleteDoc(photoRef);
-  } catch (error) {
-    handleFirestoreError(error, OperationType.DELETE, `repairs/${repair.id}/photos/${photoId}`);
+  batch.delete(photoRef);
+  if (trackingDocId) {
+    batch.delete(doc(db, 'repairTracking', trackingDocId, 'photos', photoId));
   }
 
-  if (!trackingDocId) return;
-  const publicPhotoRef = doc(db, 'repairTracking', trackingDocId, 'photos', photoId);
-
   try {
-    await deleteDoc(publicPhotoRef);
-  } catch {
-    // Public copy may not exist if photo was staff-only
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `repairs/${repair.id}/photos/${photoId}`);
   }
 }
 
@@ -274,20 +258,43 @@ export async function deleteAllRepairPhotos(
   repair: Pick<RepairOrder, 'id' | 'trackingToken' | 'trackingTokenHash'>
 ): Promise<void> {
   const trackingDocId = getRepairTrackingDocId(repair);
+
   try {
-    const snap = await getDocs(
-      query(collection(db, 'repairs', repair.id, 'photos'), limit(SCHEMA_LIMITS.REPAIR_PHOTO_MAX_COUNT * 2))
-    );
-    if (snap.empty) return;
-    const batch = writeBatch(db);
-    for (const d of snap.docs) {
-      batch.delete(d.ref);
-      if (trackingDocId) {
-        batch.delete(doc(db, 'repairTracking', trackingDocId, 'photos', d.id));
+    while (true) {
+      const snap = await getDocs(
+        query(collection(db, 'repairs', repair.id, 'photos'), limit(25))
+      );
+      if (snap.empty) break;
+      const batch = writeBatch(db);
+      for (const d of snap.docs) {
+        batch.delete(d.ref);
+        if (trackingDocId) {
+          batch.delete(doc(db, 'repairTracking', trackingDocId, 'photos', d.id));
+        }
       }
+      await batch.commit();
+      if (snap.size < 25) break;
     }
-    await batch.commit();
-  } catch {
-    // Best-effort cleanup during OS deletion
+  } catch (error) {
+    logFirestoreError(error, OperationType.DELETE, `repairs/${repair.id}/photos`);
+  }
+
+  if (!trackingDocId) return;
+
+  try {
+    while (true) {
+      const pubSnap = await getDocs(
+        query(collection(db, 'repairTracking', trackingDocId, 'photos'), limit(25))
+      );
+      if (pubSnap.empty) break;
+      const pubBatch = writeBatch(db);
+      for (const d of pubSnap.docs) {
+        pubBatch.delete(d.ref);
+      }
+      await pubBatch.commit();
+      if (pubSnap.size < 25) break;
+    }
+  } catch (error) {
+    logFirestoreError(error, OperationType.DELETE, `repairTracking/${trackingDocId}/photos`);
   }
 }

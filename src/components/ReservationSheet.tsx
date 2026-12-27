@@ -11,6 +11,7 @@ import {
   formatTimestamp,
   formatTitleName,
   getAvailableColorVariants,
+  parseBRLInput,
 } from '../utils/formatters';
 import { DeviceThumbnail } from './DeviceThumbnail';
 import { getAppleColorHex } from '../utils/appleImages';
@@ -42,7 +43,9 @@ export function ReservationSheet({
     setCustomerName(device.reservation?.customerName || '');
     setCustomerPhone(device.reservation?.customerPhone || '');
     setDepositAmount(
-      device.reservation?.depositAmount ? String(device.reservation.depositAmount) : ''
+      device.reservation?.depositAmount
+        ? String(device.reservation.depositAmount).replace('.', ',')
+        : ''
     );
     setReservedColor(
       device.reservation?.reservedColor || colors[0]?.color || formatTitleName(device.color)
@@ -78,7 +81,7 @@ export function ReservationSheet({
     }
 
     const parsedDeposit = depositAmount.trim()
-      ? Number(depositAmount.replace(',', '.'))
+      ? parseBRLInput(depositAmount)
       : undefined;
     if (
       parsedDeposit !== undefined &&
@@ -302,13 +305,9 @@ export function ReservationSheet({
                   </label>
                   <input
                     id="res-deposit"
-                    type="number"
+                    type="text"
                     inputMode="decimal"
-                    step="0.01"
-                    min="0"
-                    max={device.price}
                     value={depositAmount}
-                    onWheel={(e) => e.currentTarget.blur()}
                     onChange={(e) => setDepositAmount(e.target.value)}
                     placeholder="0,00"
                     className="w-full min-h-[46px] px-3.5 rounded-xl bg-[#09090B] border border-[#26262E] text-white font-mono-tabular placeholder:text-zinc-600 text-base sm:text-sm focus:outline-none focus:border-[#D4AF37]"

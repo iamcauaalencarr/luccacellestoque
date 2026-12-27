@@ -61,7 +61,10 @@ export function ThermalLabelMarkup({
   const formattedModel = formatDeviceModelName(device.model);
   const formattedColor = formatTitleName(device.color);
   const conditionText = device.condition === 'lacrado' ? 'LACRADO' : 'SEMINOVO';
-  const specsText = `${formatStorage(device.storageGb)} · ${formattedColor} · Bat. ${device.batteryHealth}%`;
+  const specsText =
+    device.condition === 'lacrado'
+      ? `${formatStorage(device.storageGb)} · ${formattedColor}`
+      : `${formatStorage(device.storageGb)} · ${formattedColor} · Bat. ${device.batteryHealth}%`;
   const priceText = formatBRL(device.price);
   const isMini = !preset.compact && preset.widthMm <= 35;
   const eloText = elo12xFormatted || formatBRL(device.price / 12);

@@ -23,6 +23,7 @@ import {
   REPAIR_STATUS_LABELS,
 } from '../utils/formatters';
 import { NEXT_REPAIR_STATUS, RepairStatusBadge } from './RepairStatusBadge';
+import { isTrackingExpired } from '../utils/trackingSecurity';
 
 type RepairFilter = 'abertos' | 'prontos' | 'entregues' | 'cancelados' | 'todos';
 
@@ -32,6 +33,7 @@ interface RepairsViewProps {
   loading: boolean;
   onAddRepair: () => void;
   onSelectRepair: (repair: RepairOrder) => void;
+  onDelivered?: (repair: RepairOrder) => void;
   onNotify: (type: 'success' | 'error' | 'info', text: string) => void;
 }
 
@@ -41,6 +43,7 @@ export function RepairsView({
   loading,
   onAddRepair,
   onSelectRepair,
+  onDelivered,
   onNotify,
 }: RepairsViewProps) {
   const { profile } = useAuth();
@@ -96,9 +99,19 @@ export function RepairsView({
 
   const handleCopyLink = async (repair: RepairOrder, e: React.MouseEvent) => {
     e.stopPropagation();
-    if (!repair.trackingToken) {
+    const isLegacyValid =
+      Boolean(repair.trackingToken) &&
+      !repair.trackingTokenHash &&
+      repair.trackingRevoked !== true &&
+      !isTrackingExpired({ expiresAt: repair.trackingExpiresAt });
+    if (!isLegacyValid || !repair.trackingToken) {
       onSelectRepair(repair);
-      onNotify('info', 'Por segurança, abra a OS para gerar um novo link de envio único.');
+      onNotify(
+        'info',
+        repair.trackingRevoked || isTrackingExpired({ expiresAt: repair.trackingExpiresAt })
+          ? 'Link anterior revogado ou expirado. Abra a OS para gerar um novo link seguro.'
+          : 'Por segurança, abra a OS para gerar um novo link de envio único.'
+      );
       return;
     }
     const url = buildRepairTrackingUrl(repair.trackingToken);
@@ -126,14 +139,19 @@ export function RepairsView({
         displayName: profile.displayName,
         role: profile.role,
       });
+      if (nextStatus === 'entregue') {
+        onDelivered?.(repair);
+      }
       if (result.warning) {
         onNotify('info', result.warning);
       } else {
         onNotify(
           'success',
-          nextStatus === 'pronto'
-            ? `${repair.orderCode} marcada como PRONTA para retirada!`
-            : `${repair.orderCode} atualizada para ${REPAIR_STATUS_LABELS[nextStatus]}.`
+          nextStatus === 'entregue'
+            ? `${repair.orderCode} marcada como ENTREGUE! Certificado de garantia pronto.`
+            : nextStatus === 'pronto'
+              ? `${repair.orderCode} marcada como PRONTA para retirada!`
+              : `${repair.orderCode} atualizada para ${REPAIR_STATUS_LABELS[nextStatus]}.`
         );
       }
     } catch (error) {
@@ -320,10 +338,18 @@ export function RepairsView({
           {filteredRepairs.map((repair) => {
             const displayedPrice = repair.finalPrice ?? repair.estimatedPrice;
             const nextStatus = NEXT_REPAIR_STATUS[repair.status];
+            const canShareLegacy =
+              Boolean(repair.trackingToken) &&
+              !repair.trackingTokenHash &&
+              repair.trackingRevoked !== true &&
+              !isTrackingExpired({ expiresAt: repair.trackingExpiresAt });
             const waUrl = buildWhatsAppUrl(
               repair.customerPhone,
               buildRepairWhatsAppMessage(
-                repair,
+                {
+                  ...repair,
+                  trackingToken: canShareLegacy ? repair.trackingToken : undefined,
+                },
                 settings.storeName || 'Lucca Cell',
                 settings.storeAddress
               )
@@ -382,7 +408,7 @@ export function RepairsView({
                     onClick={(e) => handleCopyLink(repair, e)}
                     className="min-h-[36px] px-3 rounded-lg bg-[#1A1A20] hover:bg-[#25252E] border border-[#26262E] text-zinc-200 text-xs font-medium inline-flex items-center gap-1.5 transition-colors"
                   >
-                    {repair.trackingToken ? (
+                    {canShareLegacy ? (
                       isCopied ? (
                         <>
                           <Check className="w-3.5 h-3.5 text-emerald-400" />

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Check,
@@ -71,6 +71,10 @@ export function RepairChecklistSection(props: RepairChecklistSectionProps) {
   const [liveExitNote, setLiveExitNote] = useState('');
   const [liveShare, setLiveShare] = useState(false);
 
+  const lastRepairIdRef = useRef<string>('');
+  const syncedKeyRef = useRef<string>('');
+  const isDirtyRef = useRef<boolean>(false);
+
   const liveRepairId = props.mode === 'live' ? props.repair.id : '';
   const liveRepairEntry = props.mode === 'live' ? props.repair.entryChecklist : undefined;
   const liveRepairExit = props.mode === 'live' ? props.repair.exitChecklist : undefined;
@@ -78,16 +82,40 @@ export function RepairChecklistSection(props: RepairChecklistSectionProps) {
   const liveRepairExitNote = props.mode === 'live' ? props.repair.exitChecklistNote || '' : '';
   const liveRepairShare = props.mode === 'live' ? Boolean(props.repair.shareChecklist) : false;
 
+  const remoteKey = isLive
+    ? JSON.stringify({
+        entry: sanitizeRepairChecklist(liveRepairEntry),
+        exit: sanitizeRepairChecklist(liveRepairExit),
+        entryNote: liveRepairEntryNote,
+        exitNote: liveRepairExitNote,
+        share: liveRepairShare,
+      })
+    : '';
+
   useEffect(() => {
     if (!isLive) return;
-    setLiveEntry(sanitizeRepairChecklist(liveRepairEntry));
-    setLiveExit(sanitizeRepairChecklist(liveRepairExit));
-    setLiveEntryNote(liveRepairEntryNote);
-    setLiveExitNote(liveRepairExitNote);
-    setLiveShare(liveRepairShare);
+    if (lastRepairIdRef.current !== liveRepairId) {
+      lastRepairIdRef.current = liveRepairId;
+      syncedKeyRef.current = remoteKey;
+      setLiveEntry(sanitizeRepairChecklist(liveRepairEntry));
+      setLiveExit(sanitizeRepairChecklist(liveRepairExit));
+      setLiveEntryNote(liveRepairEntryNote);
+      setLiveExitNote(liveRepairExitNote);
+      setLiveShare(liveRepairShare);
+      return;
+    }
+    if (remoteKey !== syncedKeyRef.current && !isDirtyRef.current) {
+      syncedKeyRef.current = remoteKey;
+      setLiveEntry(sanitizeRepairChecklist(liveRepairEntry));
+      setLiveExit(sanitizeRepairChecklist(liveRepairExit));
+      setLiveEntryNote(liveRepairEntryNote);
+      setLiveExitNote(liveRepairExitNote);
+      setLiveShare(liveRepairShare);
+    }
   }, [
     isLive,
     liveRepairId,
+    remoteKey,
     liveRepairEntry,
     liveRepairExit,
     liveRepairEntryNote,
@@ -122,6 +150,7 @@ export function RepairChecklistSection(props: RepairChecklistSectionProps) {
       liveEntryNote.trim() !== (props.repair.entryChecklistNote || '').trim() ||
       liveExitNote.trim() !== (props.repair.exitChecklistNote || '').trim() ||
       liveShare !== Boolean(props.repair.shareChecklist));
+  isDirtyRef.current = isDirty;
 
   const isDisabled = Boolean(props.disabled || saving);
 
@@ -189,6 +218,13 @@ export function RepairChecklistSection(props: RepairChecklistSectionProps) {
         },
         props.actor
       );
+      syncedKeyRef.current = JSON.stringify({
+        entry: sanitizeRepairChecklist(liveEntry),
+        exit: sanitizeRepairChecklist(liveExit),
+        entryNote: liveEntryNote,
+        exitNote: liveExitNote,
+        share: liveShare,
+      });
       if (result.warning) {
         props.onNotify('info', result.warning);
       } else {

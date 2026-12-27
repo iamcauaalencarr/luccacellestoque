@@ -48,6 +48,14 @@ type PeriodFilter = 'hoje' | '7d' | '30d' | 'tudo';
 type ReportsSubTab = 'resumo' | 'clientes';
 const PAYMENT_METHODS: SinglePaymentMethod[] = ['pix', 'credito', 'debito', 'dinheiro'];
 
+function normalizePhoneKey(raw?: string): string {
+  const digits = (raw || '').replace(/\D/g, '');
+  if ((digits.length === 12 || digits.length === 13) && digits.startsWith('55')) {
+    return digits.slice(2);
+  }
+  return digits;
+}
+
 interface CustomerProfileSummary {
   key: string;
   name: string;
@@ -224,7 +232,7 @@ export function ReportsView({
   const customers = useMemo<CustomerProfileSummary[]>(() => {
     const map = new Map<string, CustomerProfileSummary>();
     for (const s of sales) {
-      const cleanPhoneDigits = (s.customerPhone || '').replace(/\D/g, '');
+      const cleanPhoneDigits = normalizePhoneKey(s.customerPhone);
       const cleanName = (s.customerName || '').trim();
       if (!cleanName && cleanPhoneDigits.length < 8) continue;
 
@@ -252,7 +260,7 @@ export function ReportsView({
 
     for (const d of devices) {
       if (d.status !== 'reservado' || !d.reservation) continue;
-      const cleanPhoneDigits = (d.reservation.customerPhone || '').replace(/\D/g, '');
+      const cleanPhoneDigits = normalizePhoneKey(d.reservation.customerPhone);
       const cleanName = d.reservation.customerName.trim();
       const key =
         cleanPhoneDigits.length >= 8
@@ -299,8 +307,9 @@ export function ReportsView({
   const handleExportCsv = () => {
     if (visibleSalesList.length === 0) return;
     const escapeCsv = (val: string | number) => {
-      const str = String(val).replace(/"/g, '""');
-      return `"${str}"`;
+      const raw = String(val);
+      const safe = /^[=+\-@\t\r]/.test(raw.trimStart()) ? `'${raw}` : raw;
+      return `"${safe.replace(/"/g, '""')}"`;
     };
     const headers = [
       'Data',
@@ -504,7 +513,7 @@ export function ReportsView({
                         </span>
                         <span className="text-[11px] text-zinc-400 font-mono-tabular">
                           {customer.sales.length}{' '}
-                          {customer.sales.length === 1 ? 'compra' : 'compras'}
+                          {customer.sales.length === 1 ? 'compra' : 'compras'} (bruto)
                         </span>
                       </div>
                     </div>
@@ -708,7 +717,8 @@ export function ReportsView({
                   {salesConditionSummary.totalCount} vendas ·{' '}
                   <strong className="text-white">
                     {formatBRL(salesConditionSummary.totalRevenue)}
-                  </strong>
+                  </strong>{' '}
+                  <span className="text-zinc-500">valor bruto</span>
                 </span>
               </div>
             </div>
@@ -760,12 +770,17 @@ export function ReportsView({
 
           {/* SECTION 3: Resumo por Forma de Pagamento */}
           <section className="bg-[#121216] border border-[#26262E] rounded-2xl p-4 sm:p-6 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2.5">
-                <Wallet className="w-4 h-4 text-[#D4AF37] shrink-0" />
-                <h2 className="font-display font-semibold text-base text-white">
-                  Fechamento por Forma de Pagamento
-                </h2>
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div className="space-y-0.5">
+                <div className="flex items-center gap-2.5">
+                  <Wallet className="w-4 h-4 text-[#D4AF37] shrink-0" />
+                  <h2 className="font-display font-semibold text-base text-white">
+                    Fechamento por Forma de Pagamento
+                  </h2>
+                </div>
+                <p className="text-[11px] text-zinc-400 pl-6.5">
+                  Valores líquidos recebidos (trocas abatidas)
+                </p>
               </div>
               {mixedSalesCount > 0 && (
                 <span className="text-xs text-zinc-400 font-mono-tabular whitespace-nowrap">

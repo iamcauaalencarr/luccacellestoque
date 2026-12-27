@@ -221,8 +221,8 @@ export function SettingsView({
     (draft.whatsappListFooter || '') !== (settings.whatsappListFooter || '') ||
     Number(draft.debitFeePercent ?? 0) !== Number(settings.debitFeePercent ?? 0) ||
     draft.passCardFeeToCustomer !== settings.passCardFeeToCustomer ||
-    (draft.cardFeeCalculationMode || 'infinitepay_repasse') !==
-      (settings.cardFeeCalculationMode || 'infinitepay_repasse') ||
+    (draft.cardFeeCalculationMode || 'simple_markup') !==
+      (settings.cardFeeCalculationMode || 'simple_markup') ||
     hasRatesChange ||
     draft.defaultLabelPresetId !== settings.defaultLabelPresetId ||
     draft.defaultLabelStyleId !== settings.defaultLabelStyleId ||
@@ -1598,7 +1598,7 @@ export function SettingsView({
                     }))
                   }
                   className={`min-h-[44px] px-3 py-1.5 rounded-lg text-left transition-colors ${
-                    (draft.cardFeeCalculationMode || 'infinitepay_repasse') ===
+                    (draft.cardFeeCalculationMode || 'simple_markup') ===
                     'infinitepay_repasse'
                       ? 'bg-[#D4AF37] text-black'
                       : 'text-zinc-300 hover:text-white'
@@ -1609,7 +1609,7 @@ export function SettingsView({
                   </span>
                   <span
                     className={`block text-[10px] leading-tight mt-0.5 ${
-                      (draft.cardFeeCalculationMode || 'infinitepay_repasse') ===
+                      (draft.cardFeeCalculationMode || 'simple_markup') ===
                       'infinitepay_repasse'
                         ? 'text-black/80'
                         : 'text-zinc-400'
@@ -1627,7 +1627,7 @@ export function SettingsView({
                     }))
                   }
                   className={`min-h-[44px] px-3 py-1.5 rounded-lg text-left transition-colors ${
-                    draft.cardFeeCalculationMode === 'simple_markup'
+                    (draft.cardFeeCalculationMode || 'simple_markup') === 'simple_markup'
                       ? 'bg-white text-black'
                       : 'text-zinc-300 hover:text-white'
                   }`}
@@ -1635,7 +1635,7 @@ export function SettingsView({
                   <span className="block text-xs font-bold leading-tight">Acréscimo Simples</span>
                   <span
                     className={`block text-[10px] leading-tight mt-0.5 ${
-                      draft.cardFeeCalculationMode === 'simple_markup'
+                      (draft.cardFeeCalculationMode || 'simple_markup') === 'simple_markup'
                         ? 'text-black/80'
                         : 'text-zinc-400'
                     }`}
@@ -1693,7 +1693,7 @@ export function SettingsView({
                 12,
                 draft.installmentRates || DEFAULT_INSTALLMENT_RATES,
                 draft.passCardFeeToCustomer,
-                draft.cardFeeCalculationMode || 'infinitepay_repasse'
+                draft.cardFeeCalculationMode || 'simple_markup'
               );
               return (
                 <p className="text-xs text-zinc-400 font-mono-tabular">

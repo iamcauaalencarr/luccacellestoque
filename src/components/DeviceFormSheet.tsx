@@ -16,6 +16,7 @@ import {
   formatTitleName,
   getDeviceColorVariants,
   isAppleModel,
+  parseBRLInput,
 } from '../utils/formatters';
 import { DeviceThumbnail } from './DeviceThumbnail';
 import { getAppleColorHex, getAppleModelColorSuggestions } from '../utils/appleImages';
@@ -112,7 +113,7 @@ export function DeviceFormSheet({
           ? getDeviceColorVariants(source)
           : [{ color: formatTitleName(source.color), quantity: 1 }]
       );
-      setPrice(String(source.price));
+      setPrice(String(source.price).replace('.', ','));
       setImei(editingDevice ? source.imei || '' : '');
       setNotes(editingDevice ? source.notes || '' : '');
     } else {
@@ -236,7 +237,7 @@ export function DeviceFormSheet({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmedModel = formatDeviceModelName(model);
-    const parsedPrice = Number(price.replace(',', '.'));
+    const parsedPrice = parseBRLInput(price);
     const parsedBattery = condition === 'lacrado' ? 100 : Number(batteryHealth);
 
     if (trimmedModel.length < SCHEMA_LIMITS.MODEL_MIN) {
@@ -698,15 +699,11 @@ export function DeviceFormSheet({
               </label>
               <input
                 id="device-price"
-                type="number"
+                type="text"
                 inputMode="decimal"
-                step="0.01"
-                min="1"
-                max={SCHEMA_LIMITS.PRICE_MAX}
                 value={price}
-                onWheel={(e) => e.currentTarget.blur()}
                 onChange={(e) => setPrice(e.target.value)}
-                placeholder="Ex: 5890.00"
+                placeholder="Ex: 5.890,00"
                 className="w-full min-h-[48px] px-3.5 rounded-xl bg-[#09090B] border border-[#26262E] text-white font-mono-tabular placeholder:text-zinc-600 text-base sm:text-sm focus:outline-none focus:border-[#D4AF37]"
                 required
               />

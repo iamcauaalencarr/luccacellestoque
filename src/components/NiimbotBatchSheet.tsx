@@ -116,8 +116,15 @@ export function NiimbotBatchSheet({
 
   const entries = useMemo(() => buildEntries(devices), [devices]);
 
+  const wasOpenRef = useRef(false);
+
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      wasOpenRef.current = false;
+      return;
+    }
+    if (wasOpenRef.current) return;
+    wasOpenRef.current = true;
     setPresetId(settings.defaultLabelPresetId);
     setStyleId(settings.defaultLabelStyleId);
     setShowStore(settings.labelShowStore);
@@ -147,14 +154,19 @@ export function NiimbotBatchSheet({
   );
 
   const filteredEntries = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const normalize = (s: string) =>
+      s
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase();
+    const q = normalize(search.trim());
     if (!q) return entries;
     return entries.filter(
       (entry) =>
-        entry.displayModel.toLowerCase().includes(q) ||
-        entry.color.toLowerCase().includes(q) ||
+        normalize(entry.displayModel).includes(q) ||
+        normalize(entry.color).includes(q) ||
         String(entry.device.storageGb).includes(q) ||
-        (entry.device.imei && entry.device.imei.toLowerCase().includes(q))
+        (entry.device.imei && normalize(entry.device.imei).includes(q))
     );
   }, [entries, search]);
 
@@ -211,9 +223,12 @@ export function NiimbotBatchSheet({
       elo12xFormatted: string;
       elo12xTotalFormatted: string;
     }[] = [];
+    let remaining = 200;
     for (const entry of entries) {
-      const qty = Math.min(200, Math.max(0, quantities[entry.key] || 0));
+      if (remaining <= 0) break;
+      const qty = Math.min(remaining, Math.max(0, quantities[entry.key] || 0));
       if (qty <= 0) continue;
+      remaining -= qty;
       const effectiveDevice: DeviceItem = { ...entry.device, color: entry.color };
       const shortCode = getDeviceShortCode(effectiveDevice, settings.labelPrefix);
       const barcodeData = buildBarcodeData(shortCode);

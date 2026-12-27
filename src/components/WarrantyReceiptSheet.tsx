@@ -102,13 +102,18 @@ function downloadWarrantyPng(sale: SaleRecord, settings: StoreSettings) {
   // Header
   ctx.fillStyle = '#D4AF37';
   ctx.font = 'bold 38px sans-serif';
-  ctx.fillText(formatTitleName(settings.storeName || 'Lucca Cell').toUpperCase(), 88, 120);
+  ctx.fillText(
+    formatTitleName(settings.storeName || 'Lucca Cell').toUpperCase(),
+    88,
+    120,
+    width - 176
+  );
 
   ctx.fillStyle = '#A1A1AA';
   ctx.font = '22px sans-serif';
-  ctx.fillText('CERTIFICADO DIGITAL DE COMPRA E GARANTIA', 88, 158);
+  ctx.fillText('CERTIFICADO DIGITAL DE COMPRA E GARANTIA', 88, 158, width - 176);
   if (settings.storePhone) {
-    ctx.fillText(settings.storePhone, 88, 192);
+    ctx.fillText(settings.storePhone, 88, 192, width - 176);
   }
 
   ctx.strokeStyle = '#26262E';
@@ -158,11 +163,11 @@ function downloadWarrantyPng(sale: SaleRecord, settings: StoreSettings) {
   for (const [label, value] of rows) {
     ctx.fillStyle = '#A1A1AA';
     ctx.font = '22px sans-serif';
-    ctx.fillText(label, 88, y);
+    ctx.fillText(label, 88, y, width - 176);
 
     ctx.fillStyle = '#FFFFFF';
     ctx.font = 'bold 24px sans-serif';
-    ctx.fillText(value.slice(0, 48), 88, y + 32);
+    ctx.fillText(value.slice(0, 64), 88, y + 32, width - 176);
     y += 78;
   }
 
@@ -182,7 +187,8 @@ function downloadWarrantyPng(sale: SaleRecord, settings: StoreSettings) {
       ? `GARANTIA DE ${warranty.days} DIAS · VÁLIDA ATÉ ${warranty.formattedEnd}`
       : 'SEM GARANTIA ADICIONAL REGISTRADA',
     118,
-    height - 192
+    height - 192,
+    width - 236
   );
 
   ctx.fillStyle = '#D4D4D8';
@@ -190,16 +196,24 @@ function downloadWarrantyPng(sale: SaleRecord, settings: StoreSettings) {
   ctx.fillText(
     'Cobertura válida mediante este comprovante para defeitos de funcionamento.',
     118,
-    height - 146
+    height - 146,
+    width - 236
   );
   ctx.fillText(
     'Não cobre danos físicos, quedas, líquidos ou intervenção de terceiros.',
     118,
-    height - 116
+    height - 116,
+    width - 236
   );
 
+  const safeModel = sale.model
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9-]+/g, '-')
+    .replace(/^-+|-+$/g, '');
   const link = document.createElement('a');
-  link.download = `garantia-${sale.model.toLowerCase().replace(/\s+/g, '-')}-${sale.id.slice(0, 6)}.png`;
+  link.download = `garantia-${safeModel || 'aparelho'}-${sale.id.slice(0, 6)}.png`;
   link.href = canvas.toDataURL('image/png');
   link.click();
 }

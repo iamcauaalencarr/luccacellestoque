@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeftRight,
   Bookmark,
@@ -26,6 +26,7 @@ import {
   formatTitleName,
   getAvailableColorVariants,
   getCardBrandRates,
+  parseBRLInput,
 } from '../utils/formatters';
 import { DeviceThumbnail } from './DeviceThumbnail';
 import { getAppleColorHex } from '../utils/appleImages';
@@ -43,7 +44,7 @@ interface SaleSimulatorSheetProps {
 }
 
 function parseAmount(raw: string): number {
-  const num = Number(raw.replace(',', '.'));
+  const num = parseBRLInput(raw);
   if (!Number.isFinite(num) || num <= 0) return 0;
   return Math.round(num * 100) / 100;
 }
@@ -91,8 +92,20 @@ export function SaleSimulatorSheet({
   const [customerPhone, setCustomerPhone] = useState('');
   const [copied, setCopied] = useState(false);
 
+  const wasOpenRef = useRef(false);
+  const lastInitIdRef = useRef<string | null>(null);
+
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      wasOpenRef.current = false;
+      lastInitIdRef.current = null;
+      return;
+    }
+    const initId = initialDevice?.id ?? null;
+    if (wasOpenRef.current && lastInitIdRef.current === initId) return;
+    wasOpenRef.current = true;
+    lastInitIdRef.current = initId;
+
     const targetDevice =
       initialDevice || (availableDevices.length > 0 ? availableDevices[0] : null);
 
@@ -100,7 +113,7 @@ export function SaleSimulatorSheet({
       const avail = getAvailableColorVariants(targetDevice);
       setSelectedDeviceId(targetDevice.id);
       setSelectedColor(avail[0]?.color || formatTitleName(targetDevice.color));
-      setDevicePriceInput(String(targetDevice.price));
+      setDevicePriceInput(String(targetDevice.price).replace('.', ','));
     } else {
       setSelectedDeviceId('custom');
       setCustomModel('iPhone 15 Pro');

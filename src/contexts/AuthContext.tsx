@@ -13,7 +13,6 @@ import {
   db,
   extractUsername,
   googleProvider,
-  handleFirestoreError,
   logFirestoreError,
   normalizeLoginIdentifier,
   OperationType,
@@ -69,47 +68,50 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const isBootstrappedAdmin =
         user.email?.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL && user.emailVerified;
 
-      let existingSnap;
-      try {
-        existingSnap = await getDoc(userRef);
-      } catch (error) {
-        logFirestoreError(error, OperationType.GET, `users/${user.uid}`);
-      }
-
-      if (existingSnap && !existingSnap.exists() && isBootstrappedAdmin) {
-        const rawName = (user.displayName || '').trim().slice(0, SCHEMA_LIMITS.DISPLAY_NAME_MAX);
-        const displayName = rawName.length >= SCHEMA_LIMITS.DISPLAY_NAME_MIN ? rawName : 'Administrador Lucca Cell';
-        const username = extractUsername(user.email || 'admin');
-        const batch = writeBatch(db);
-
-        batch.set(userRef, {
-          uid: user.uid,
-          username,
-          email: (user.email || BOOTSTRAPPED_ADMIN_EMAIL).slice(0, 120),
-          displayName,
-          role: 'admin',
-          active: true,
-          usernameConfirmed: false,
-          createdBy: user.uid,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-
-        batch.set(directoryRef, {
-          uid: user.uid,
-          username,
-          displayName,
-          role: 'admin',
-          active: true,
-          createdBy: user.uid,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-
+      if (isBootstrappedAdmin) {
+        let existingSnap;
         try {
-          await batch.commit();
+          existingSnap = await getDoc(userRef);
         } catch (error) {
-          logFirestoreError(error, OperationType.WRITE, `users/${user.uid}`);
+          logFirestoreError(error, OperationType.GET, `users/${user.uid}`);
+        }
+
+        if (existingSnap && !existingSnap.exists()) {
+          const rawName = (user.displayName || '').trim().slice(0, SCHEMA_LIMITS.DISPLAY_NAME_MAX);
+          const displayName =
+            rawName.length >= SCHEMA_LIMITS.DISPLAY_NAME_MIN ? rawName : 'Administrador Lucca Cell';
+          const username = extractUsername(user.email || 'admin');
+          const batch = writeBatch(db);
+
+          batch.set(userRef, {
+            uid: user.uid,
+            username,
+            email: (user.email || BOOTSTRAPPED_ADMIN_EMAIL).slice(0, 120),
+            displayName,
+            role: 'admin',
+            active: true,
+            usernameConfirmed: false,
+            createdBy: user.uid,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+
+          batch.set(directoryRef, {
+            uid: user.uid,
+            username,
+            displayName,
+            role: 'admin',
+            active: true,
+            createdBy: user.uid,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+
+          try {
+            await batch.commit();
+          } catch (error) {
+            logFirestoreError(error, OperationType.WRITE, `users/${user.uid}`);
+          }
         }
       }
 

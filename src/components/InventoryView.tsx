@@ -168,7 +168,12 @@ export function InventoryView({
   }, [devices, settings.lowStockThreshold]);
 
   const filteredDevices = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const normalizeText = (value: string) =>
+      value
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase();
+    const q = normalizeText(search.trim());
     const list = devices.filter((d) => {
       if (d.status !== statusFilter) return false;
       if (conditionFilter !== 'todos' && d.condition !== conditionFilter) return false;
@@ -176,13 +181,13 @@ export function InventoryView({
       if (brandFilter === 'android' && isAppleModel(d.model)) return false;
       if (!q) return true;
       return (
-        d.model.toLowerCase().includes(q) ||
-        d.color.toLowerCase().includes(q) ||
-        Boolean(d.colorVariants?.some((v) => v.color.toLowerCase().includes(q))) ||
+        normalizeText(d.model).includes(q) ||
+        normalizeText(d.color).includes(q) ||
+        Boolean(d.colorVariants?.some((v) => normalizeText(v.color).includes(q))) ||
         String(d.storageGb).includes(q) ||
-        (d.imei && d.imei.toLowerCase().includes(q)) ||
-        (d.reservation?.customerName && d.reservation.customerName.toLowerCase().includes(q)) ||
-        (d.notes && d.notes.toLowerCase().includes(q))
+        (d.imei && normalizeText(d.imei).includes(q)) ||
+        (d.reservation?.customerName && normalizeText(d.reservation.customerName).includes(q)) ||
+        (d.notes && normalizeText(d.notes).includes(q))
       );
     });
 
@@ -193,7 +198,9 @@ export function InventoryView({
       return [...list].sort((a, b) => b.price - a.price);
     }
     if (sortBy === 'modelo') {
-      return [...list].sort((a, b) => a.model.localeCompare(b.model, 'pt-BR'));
+      return [...list].sort((a, b) =>
+        a.model.localeCompare(b.model, 'pt-BR', { numeric: true, sensitivity: 'base' })
+      );
     }
     return list;
   }, [devices, search, conditionFilter, brandFilter, statusFilter, sortBy]);
@@ -712,19 +719,22 @@ export function InventoryView({
                           </span>
                         </>
                       )}
-                      <span className="text-zinc-600 mx-1.5" aria-hidden="true">
-                        ·
-                      </span>
-                      <span
-                        className={
-                          device.condition === 'seminovo' &&
-                          device.batteryHealth < settings.lowBatteryWarningThreshold
-                            ? 'text-amber-400 font-semibold'
-                            : ''
-                        }
-                      >
-                        Bat. {device.batteryHealth}%
-                      </span>
+                      {device.condition === 'seminovo' && (
+                        <>
+                          <span className="text-zinc-600 mx-1.5" aria-hidden="true">
+                            ·
+                          </span>
+                          <span
+                            className={
+                              device.batteryHealth < settings.lowBatteryWarningThreshold
+                                ? 'text-amber-400 font-semibold'
+                                : ''
+                            }
+                          >
+                            Bat. {device.batteryHealth}%
+                          </span>
+                        </>
+                      )}
                       <span className="text-zinc-600 mx-1.5" aria-hidden="true">
                         ·
                       </span>

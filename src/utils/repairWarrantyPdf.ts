@@ -8,6 +8,7 @@ import {
   formatTitleName,
   getWarrantyInfo,
 } from './formatters';
+import { isTrackingExpired } from './trackingSecurity';
 
 export const DEFAULT_REPAIR_WARRANTY_TERMS =
   'Cobre defeitos de hardware e serviço executado em condições normais de uso. Não cobre queda, tela trincada, oxidação, líquidos ou violação por terceiros.';
@@ -31,7 +32,6 @@ export function getRepairDeliveryDate(
   return (
     timestampToDate(repair.deliveredAt) ||
     fallbackDate ||
-    timestampToDate(repair.updatedAt) ||
     timestampToDate(repair.createdAt) ||
     new Date()
   );
@@ -88,7 +88,13 @@ export function buildRepairWarrantyText(
   const store = formatTitleName(settings.storeName || 'Lucca Cell');
   const details = getRepairWarrantyDetails(repair, fallbackDeliveryDate);
   const terms = getEffectiveWarrantyTerms(settings.warrantyTerms);
-  const trackingUrl = repair.trackingToken ? buildRepairTrackingUrl(repair.trackingToken) : '';
+  const canShareLegacyUrl =
+    Boolean(repair.trackingToken) &&
+    !repair.trackingTokenHash &&
+    repair.trackingRevoked !== true &&
+    !isTrackingExpired({ expiresAt: repair.trackingExpiresAt });
+  const trackingUrl =
+    canShareLegacyUrl && repair.trackingToken ? buildRepairTrackingUrl(repair.trackingToken) : '';
   const price = repair.finalPrice ?? repair.estimatedPrice;
   const specs = [
     repair.deviceStorageGb ? formatStorage(repair.deviceStorageGb) : '',
@@ -136,7 +142,13 @@ export function buildRepairWarrantyPdfBlob(
   const contentW = pageW - margin * 2;
   const details = getRepairWarrantyDetails(repair, fallbackDeliveryDate);
   const terms = getEffectiveWarrantyTerms(settings.warrantyTerms);
-  const trackingUrl = repair.trackingToken ? buildRepairTrackingUrl(repair.trackingToken) : '';
+  const canShareLegacyUrl =
+    Boolean(repair.trackingToken) &&
+    !repair.trackingTokenHash &&
+    repair.trackingRevoked !== true &&
+    !isTrackingExpired({ expiresAt: repair.trackingExpiresAt });
+  const trackingUrl =
+    canShareLegacyUrl && repair.trackingToken ? buildRepairTrackingUrl(repair.trackingToken) : '';
   const storeName = (settings.storeName || 'Lucca Cell').trim().toUpperCase();
   const price = repair.finalPrice ?? repair.estimatedPrice;
   const specs = [
@@ -261,8 +273,22 @@ export function buildRepairWarrantyPdfBlob(
 
   y += 42;
 
+  const ensureSpace = (neededHeight: number) => {
+    if (y + neededHeight > 272) {
+      doc.addPage();
+      y = 20;
+    }
+  };
+
   // Section helper
   const drawRow = (label: string, value: string, maxLines = 2) => {
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(10.5);
+    const wrapped = doc.splitTextToSize(value, contentW);
+    const linesToDraw = wrapped.slice(0, maxLines);
+    const rowHeight = 9 + (linesToDraw.length - 1) * 5;
+    ensureSpace(rowHeight + 6);
+
     doc.setTextColor(120, 120, 128);
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(7.8);
@@ -271,11 +297,8 @@ export function buildRepairWarrantyPdfBlob(
     doc.setTextColor(22, 22, 26);
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(10.5);
-    const wrapped = doc.splitTextToSize(value, contentW);
-    const linesToDraw = wrapped.slice(0, maxLines);
     doc.text(linesToDraw, margin, y + 5.5);
 
-    const rowHeight = 9 + (linesToDraw.length - 1) * 5;
     doc.setDrawColor(232, 232, 236);
     doc.setLineWidth(0.25);
     doc.line(margin, y + rowHeight, pageW - margin, y + rowHeight);
@@ -318,6 +341,7 @@ export function buildRepairWarrantyPdfBlob(
   // Warranty Terms Box
   const termLines = doc.splitTextToSize(terms, contentW - 12);
   const termsBoxH = Math.max(24, 14 + termLines.length * 4.8);
+  ensureSpace(termsBoxH + 10);
   doc.setFillColor(246, 246, 248);
   doc.setDrawColor(218, 218, 224);
   doc.setLineWidth(0.35);
@@ -336,6 +360,14 @@ export function buildRepairWarrantyPdfBlob(
   y += termsBoxH + 10;
 
   // Public verification link or OS reference
+  const referenceText = trackingUrl
+    ? trackingUrl
+    : `OS ${repair.orderCode} · Utilize o link seguro enviado no seu atendimento para consulta online.`;
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.5);
+  const urlLines = doc.splitTextToSize(referenceText, contentW);
+  ensureSpace(12 + urlLines.length * 4.5);
+
   doc.setTextColor(110, 110, 118);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(7.5);
@@ -347,10 +379,6 @@ export function buildRepairWarrantyPdfBlob(
   doc.setTextColor(35, 35, 42);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
-  const referenceText = trackingUrl
-    ? trackingUrl
-    : `OS ${repair.orderCode} · Utilize o link seguro enviado no seu atendimento para consulta online.`;
-  const urlLines = doc.splitTextToSize(referenceText, contentW);
   doc.text(urlLines, margin, y + 5);
 
   // Signature lines near bottom if space permits

@@ -59,13 +59,17 @@ function buildAuditPayload(
   targetId: string,
   summary: string
 ) {
+  const cleanName = clampString(actor.displayName || '', SCHEMA_LIMITS.DISPLAY_NAME_MAX);
+  const actorName = cleanName.length >= SCHEMA_LIMITS.DISPLAY_NAME_MIN ? cleanName : 'Equipe';
+  const cleanSummary = clampString(summary || '', SCHEMA_LIMITS.SUMMARY_MAX);
+  const safeSummary = cleanSummary.length >= 3 ? cleanSummary : 'Operação registrada';
   return {
     actorId: actor.uid,
-    actorName: clampString(actor.displayName, SCHEMA_LIMITS.DISPLAY_NAME_MAX),
+    actorName,
     actorRole: actor.role,
     action,
     targetId: targetId.slice(0, SCHEMA_LIMITS.UID_MAX),
-    summary: clampString(summary, SCHEMA_LIMITS.SUMMARY_MAX),
+    summary: safeSummary,
     createdAt: serverTimestamp(),
   };
 }
