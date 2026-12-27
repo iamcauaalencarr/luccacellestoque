@@ -232,6 +232,10 @@ export interface CreatedRepairResult {
   customerName: string;
   customerPhone: string;
   deviceModel: string;
+  status: RepairStatus;
+  estimatedPrice?: number;
+  finalPrice?: number;
+  warrantyDays?: number;
 }
 
 export async function createRepairOrder(
@@ -385,6 +389,10 @@ export async function createRepairOrder(
       customerName,
       customerPhone,
       deviceModel,
+      status,
+      ...(estimatedPrice !== undefined ? { estimatedPrice } : {}),
+      ...(finalPrice !== undefined ? { finalPrice } : {}),
+      ...(warrantyDays !== undefined ? { warrantyDays } : {}),
     };
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, `repairs/${repairRef.id}`);

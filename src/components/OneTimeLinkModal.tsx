@@ -3,13 +3,17 @@ import { Check, Copy, MessageCircle, ShieldAlert, X } from 'lucide-react';
 import { buildCustomerTrackingUrl } from '../utils/trackingSecurity';
 import { buildRepairWhatsAppMessage, buildWhatsAppUrl } from '../utils/formatters';
 import { formatDateTimeBR } from '../utils/repairWarrantyPdf';
-import type { StoreSettings } from '../types';
+import type { RepairStatus, StoreSettings } from '../types';
 
 export interface OneTimeSharePayload {
   orderCode: string;
   customerName: string;
   customerPhone: string;
   deviceModel: string;
+  status: RepairStatus;
+  estimatedPrice?: number;
+  finalPrice?: number;
+  warrantyDays?: number;
   trackingToken: string;
   expiresAt?: Date | null;
   reason: 'created' | 'rotated' | 'migrated';
@@ -63,7 +67,10 @@ export function OneTimeLinkModal({
       orderCode: payload.orderCode,
       customerName: payload.customerName,
       deviceModel: payload.deviceModel,
-      status: 'recebido',
+      status: payload.status,
+      estimatedPrice: payload.estimatedPrice,
+      finalPrice: payload.finalPrice,
+      warrantyDays: payload.warrantyDays,
     },
     settings.storeName,
     settings.storeAddress,
