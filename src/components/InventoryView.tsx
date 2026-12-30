@@ -47,6 +47,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { DeviceThumbnail } from './DeviceThumbnail';
 import { getAppleColorHex } from '../utils/appleImages';
 import { WhatsAppListSheet } from './WhatsAppListSheet';
+import { buildCatalogItemsFromDevices } from './QuoteImageSheet';
 import type { QuoteInitialPayload } from '../utils/quoteImageCanvas';
 
 type InventorySort = 'recentes' | 'menor_preco' | 'maior_preco' | 'modelo';
@@ -358,6 +359,23 @@ export function InventoryView({
             >
               <Printer className="w-4 h-4 text-[#D4AF37] shrink-0" />
               <span>Etiquetas Lote</span>
+            </button>
+          )}
+
+          {summary.totalAvailable > 0 && onExportQuoteImage && (
+            <button
+              type="button"
+              onClick={() => {
+                const sealedItems = buildCatalogItemsFromDevices(devices);
+                onExportQuoteImage({
+                  mode: 'catalog',
+                  catalogItems: sealedItems.length > 0 ? sealedItems : undefined,
+                });
+              }}
+              className="flex-1 sm:flex-initial min-w-[140px] min-h-[44px] px-3.5 py-2.5 rounded-xl bg-[#1A1A20] hover:bg-[#24242C] border border-[#D4AF37]/40 text-[#D4AF37] font-semibold text-sm flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0"
+            >
+              <ImageIcon className="w-4 h-4 shrink-0" />
+              <span>Tabela Lacrados</span>
             </button>
           )}
 

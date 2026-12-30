@@ -8,9 +8,12 @@ import {
   Download,
   Image as ImageIcon,
   Layers,
+  List,
   Plus,
+  RefreshCw,
   Share2,
   Smartphone,
+  Star,
   Trash2,
   X,
 } from 'lucide-react';
@@ -29,17 +32,20 @@ import {
 } from '../utils/formatters';
 import {
   buildQuoteFilename,
+  type CatalogPriceLabel,
   copyQuotePngToClipboard,
   downloadQuotePng,
   ensureQuoteFontsReady,
   getDefaultStoreSubtitle,
   QUOTE_THEMES,
   type PhoneVisualStyle,
+  type QuoteCatalogItem,
   type QuoteCommonConfig,
   type QuoteInitialPayload,
   type QuoteMode,
   type QuoteMultiOption,
   type QuoteThemeId,
+  renderCatalogQuoteCanvas,
   renderMultiQuoteCanvas,
   renderSingleQuoteCanvas,
   shareQuotePng,
@@ -135,6 +141,74 @@ function deviceToMultiOption(device: DeviceItem, idx: number): QuoteMultiOption 
   };
 }
 
+/** Builds catalog rows from available sealed stock, merging colors for identical model + storage + price. */
+export function buildCatalogItemsFromDevices(devices: DeviceItem[]): QuoteCatalogItem[] {
+  const sealed = devices
+    .filter((d) => d.status === 'disponivel' && d.condition === 'lacrado')
+    .sort((a, b) => {
+      const modelCmp = formatDeviceModelName(a.model).localeCompare(
+        formatDeviceModelName(b.model),
+        'pt-BR',
+        { numeric: true }
+      );
+      if (modelCmp !== 0) return modelCmp;
+      if (a.storageGb !== b.storageGb) return a.storageGb - b.storageGb;
+      return a.price - b.price;
+    });
+
+  const merged = new Map<string, { item: QuoteCatalogItem; colorSet: Set<string> }>();
+
+  sealed.forEach((d, idx) => {
+    const model = formatDeviceModelName(d.model);
+    const priceKey = Math.round(d.price * 100);
+    const key = `${model.toLowerCase()}|${d.storageGb}|${priceKey}`;
+    const variantColors = getAvailableColorVariants(d)
+      .map((v) => formatTitleName(v.color))
+      .filter(Boolean);
+    const fallbackColor = formatTitleName(d.color || '');
+    const rowColors = variantColors.length > 0 ? variantColors : fallbackColor ? [fallbackColor] : [];
+
+    const existing = merged.get(key);
+    if (existing) {
+      for (const c of rowColors) existing.colorSet.add(c);
+      existing.item.colors = Array.from(existing.colorSet).join(', ');
+    } else {
+      const colorSet = new Set<string>(rowColors);
+      merged.set(key, {
+        item: {
+          id: `cat-${d.id}-${idx}`,
+          deviceId: d.id,
+          model,
+          storageGb: d.storageGb,
+          colors: Array.from(colorSet).join(', '),
+          price: d.price,
+          featured: false,
+        },
+        colorSet,
+      });
+    }
+  });
+
+  return Array.from(merged.values()).map((entry) => entry.item);
+}
+
+function deviceToCatalogItem(device: DeviceItem, idx: number): QuoteCatalogItem {
+  const variantColors = getAvailableColorVariants(device)
+    .map((v) => formatTitleName(v.color))
+    .filter(Boolean);
+  const colors =
+    variantColors.length > 0 ? variantColors.join(', ') : formatTitleName(device.color || '');
+  return {
+    id: `cat-${device.id}-${idx}-${Date.now()}`,
+    deviceId: device.id,
+    model: formatDeviceModelName(device.model),
+    storageGb: device.storageGb,
+    colors,
+    price: device.price,
+    featured: false,
+  };
+}
+
 const INSTALLMENT_PRESETS: Array<{ label: string; counts: number[] }> = [
   { label: '12x · 10x · 6x', counts: [12, 10, 6] },
   { label: '12x · 6x · 3x', counts: [12, 6, 3] },
@@ -193,6 +267,18 @@ export function QuoteImageSheet({
   const [multiInstallmentCount, setMultiInstallmentCount] = useState<number>(12);
   const [multiHeadline, setMultiHeadline] = useState('');
   const [addStockDeviceId, setAddStockDeviceId] = useState('');
+
+  // Catalog (Tabela Lacrados) mode fields
+  const [catalogItems, setCatalogItems] = useState<QuoteCatalogItem[]>([]);
+  const [catalogPriceDrafts, setCatalogPriceDrafts] = useState<Record<string, string>>({});
+  const [catalogInstallmentCount, setCatalogInstallmentCount] = useState<number>(12);
+  const [catalogHeadline, setCatalogHeadline] = useState('Tabela de\nLacrados');
+  const [catalogWarrantyNote, setCatalogWarrantyNote] = useState('1 ano de garantia · Pronta entrega');
+  const [catalogPriceLabel, setCatalogPriceLabel] = useState<CatalogPriceLabel>('à vista');
+  const [catalogShowColorDots, setCatalogShowColorDots] = useState(true);
+  const [catalogShowDevicePhotos, setCatalogShowDevicePhotos] = useState(true);
+  const [catalogFeaturedTitle, setCatalogFeaturedTitle] = useState('Lançamentos');
+  const [addCatalogStockId, setAddCatalogStockId] = useState('');
 
   // Export status
   const [rendering, setRendering] = useState(false);
@@ -309,6 +395,63 @@ export function QuoteImageSheet({
     setMultiInstallmentCount(12);
     setMultiHeadline('');
     setAddStockDeviceId(availableDevices[0]?.id || '');
+
+    // Pre-fill catalog (Tabela Lacrados) mode
+    let nextCatalog: QuoteCatalogItem[];
+    if (payload?.catalogItems && payload.catalogItems.length > 0) {
+      nextCatalog = payload.catalogItems;
+    } else {
+      const fromStock = buildCatalogItemsFromDevices(availableDevices);
+      nextCatalog =
+        fromStock.length > 0
+          ? fromStock
+          : [
+              {
+                id: `cat-sample-${Date.now()}-1`,
+                model: 'iPhone 13',
+                storageGb: 128,
+                colors: 'Preto, Branco',
+                price: 3500,
+              },
+              {
+                id: `cat-sample-${Date.now()}-2`,
+                model: 'iPhone 15',
+                storageGb: 128,
+                colors: 'Preto, Azul, Rosa',
+                price: 4390,
+              },
+              {
+                id: `cat-sample-${Date.now()}-3`,
+                model: 'iPhone 16 Pro',
+                storageGb: 128,
+                colors: 'Titânio Natural, Preto, Deserto',
+                price: 6290,
+              },
+              {
+                id: `cat-sample-${Date.now()}-4`,
+                model: 'iPhone 17 Pro Max',
+                storageGb: 256,
+                colors: 'Azul, Preto, Prata',
+                price: 8490,
+                featured: true,
+              },
+            ];
+    }
+    setCatalogItems(nextCatalog);
+    const nextCatDrafts: Record<string, string> = {};
+    for (const item of nextCatalog) {
+      nextCatDrafts[item.id] = item.price > 0 ? String(item.price).replace('.', ',') : '';
+    }
+    setCatalogPriceDrafts(nextCatDrafts);
+    setCatalogInstallmentCount(12);
+    setCatalogHeadline('Tabela de\nLacrados');
+    setCatalogWarrantyNote('1 ano de garantia · Pronta entrega');
+    setCatalogPriceLabel('à vista');
+    setCatalogShowColorDots(true);
+    setCatalogShowDevicePhotos(true);
+    setCatalogFeaturedTitle('Lançamentos');
+    const firstSealed = availableDevices.find((d) => d.condition === 'lacrado');
+    setAddCatalogStockId(firstSealed?.id || availableDevices[0]?.id || '');
   }, [open, initialPayload, availableDevices, settings]);
 
   // Persist visual prefs when user customizes theme / city / footer / validity / visual
@@ -403,6 +546,33 @@ export function QuoteImageSheet({
     [multiOptions, multiInstallmentCount, cardBrand, applyCardFee, multiHeadline]
   );
 
+  const catalogData = useMemo(
+    () => ({
+      items: catalogItems,
+      installmentCount: catalogInstallmentCount,
+      cardBrand,
+      applyCardFee,
+      customHeadline: catalogHeadline,
+      warrantyNote: catalogWarrantyNote,
+      priceLabel: catalogPriceLabel,
+      showColorDots: catalogShowColorDots,
+      showDevicePhotos: catalogShowDevicePhotos,
+      featuredSectionTitle: catalogFeaturedTitle,
+    }),
+    [
+      catalogItems,
+      catalogInstallmentCount,
+      cardBrand,
+      applyCardFee,
+      catalogHeadline,
+      catalogWarrantyNote,
+      catalogPriceLabel,
+      catalogShowColorDots,
+      catalogShowDevicePhotos,
+      catalogFeaturedTitle,
+    ]
+  );
+
   // Re-render live preview canvas whenever any config changes
   useEffect(() => {
     if (!open || !canvasRef.current) return;
@@ -415,8 +585,10 @@ export function QuoteImageSheet({
         if (seq !== renderSeqRef.current || !canvasRef.current) return;
         if (mode === 'single') {
           await renderSingleQuoteCanvas(canvasRef.current, commonConfig, singleData);
-        } else {
+        } else if (mode === 'multi') {
           await renderMultiQuoteCanvas(canvasRef.current, commonConfig, multiData);
+        } else {
+          await renderCatalogQuoteCanvas(canvasRef.current, commonConfig, catalogData);
         }
       } finally {
         if (seq === renderSeqRef.current) {
@@ -426,7 +598,7 @@ export function QuoteImageSheet({
     }, 60);
 
     return () => window.clearTimeout(timer);
-  }, [open, mode, commonConfig, singleData, multiData]);
+  }, [open, mode, commonConfig, singleData, multiData, catalogData]);
 
   if (!open) return null;
 
@@ -498,6 +670,69 @@ export function QuoteImageSheet({
     });
   };
 
+  const handleReloadCatalogFromStock = () => {
+    const next = buildCatalogItemsFromDevices(availableDevices);
+    if (next.length === 0) {
+      onNotify('info', 'Nenhum aparelho lacrado disponível no estoque no momento.');
+      return;
+    }
+    setCatalogItems(next);
+    const nextDrafts: Record<string, string> = {};
+    for (const item of next) {
+      nextDrafts[item.id] = item.price > 0 ? String(item.price).replace('.', ',') : '';
+    }
+    setCatalogPriceDrafts(nextDrafts);
+    onNotify('success', `${next.length} modelos lacrados carregados do estoque!`);
+  };
+
+  const handleAddCatalogFromStock = () => {
+    const found = availableDevices.find((d) => d.id === addCatalogStockId);
+    if (!found) return;
+    const created = deviceToCatalogItem(found, catalogItems.length);
+    setCatalogItems((prev) => [...prev, created]);
+    setCatalogPriceDrafts((prev) => ({
+      ...prev,
+      [created.id]: created.price > 0 ? String(created.price).replace('.', ',') : '',
+    }));
+  };
+
+  const handleAddCustomCatalogItem = () => {
+    const created: QuoteCatalogItem = {
+      id: `cat-custom-${Date.now()}-${catalogItems.length}`,
+      model: 'iPhone 16',
+      storageGb: 128,
+      colors: 'Preto, Branco, Azul',
+      price: 5290,
+      featured: false,
+    };
+    setCatalogItems((prev) => [...prev, created]);
+    setCatalogPriceDrafts((prev) => ({ ...prev, [created.id]: '5290' }));
+  };
+
+  const updateCatalogItem = (id: string, patch: Partial<QuoteCatalogItem>) => {
+    setCatalogItems((prev) => prev.map((item) => (item.id === id ? { ...item, ...patch } : item)));
+  };
+
+  const removeCatalogItem = (id: string) => {
+    setCatalogItems((prev) => prev.filter((item) => item.id !== id));
+    setCatalogPriceDrafts((prev) => {
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
+  };
+
+  const moveCatalogItem = (index: number, direction: -1 | 1) => {
+    setCatalogItems((prev) => {
+      const nextIndex = index + direction;
+      if (nextIndex < 0 || nextIndex >= prev.length) return prev;
+      const copy = [...prev];
+      const [moved] = copy.splice(index, 1);
+      copy.splice(nextIndex, 0, moved);
+      return copy;
+    });
+  };
+
   const filename = buildQuoteFilename(mode, customerName, mode === 'single' ? model : undefined);
 
   const ensureValidCanvas = (): HTMLCanvasElement | null => {
@@ -507,6 +742,10 @@ export function QuoteImageSheet({
     }
     if (mode === 'multi' && !multiOptions.some((o) => o.model.trim() && o.price > 0)) {
       onNotify('error', 'Adicione pelo menos 1 aparelho com valor para gerar a imagem.');
+      return null;
+    }
+    if (mode === 'catalog' && !catalogItems.some((i) => i.model.trim() && i.price > 0)) {
+      onNotify('error', 'Adicione pelo menos 1 modelo com valor para gerar a tabela.');
       return null;
     }
     return canvasRef.current;
@@ -531,11 +770,11 @@ export function QuoteImageSheet({
     if (!canvas) return;
     setExporting('share');
     try {
-      const result = await shareQuotePng(
-        canvas,
-        filename,
-        `Orçamento · ${settings.storeName || 'Lucca Cell'}`
-      );
+      const shareTitle =
+        mode === 'catalog'
+          ? `Tabela de Lacrados · ${settings.storeName || 'Lucca Cell'}`
+          : `Orçamento · ${settings.storeName || 'Lucca Cell'}`;
+      const result = await shareQuotePng(canvas, filename, shareTitle);
       if (result === 'shared') {
         onNotify('success', 'Imagem pronta para enviar no WhatsApp!');
       } else if (result === 'downloaded') {
@@ -644,26 +883,36 @@ export function QuoteImageSheet({
           {/* Right: Controls */}
           <div className="flex-1 min-h-0 lg:overflow-y-auto overscroll-contain p-4 sm:p-5 space-y-4">
             {/* Mode Switch */}
-            <div className="grid grid-cols-2 gap-1 p-1 bg-[#09090B] border border-[#26262E] rounded-xl">
+            <div className="grid grid-cols-3 gap-1 p-1 bg-[#09090B] border border-[#26262E] rounded-xl">
               <button
                 type="button"
                 onClick={() => setMode('single')}
-                className={`min-h-[42px] px-3 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap ${
+                className={`min-h-[42px] px-2 rounded-lg text-[11px] sm:text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap ${
                   mode === 'single' ? 'bg-[#D4AF37] text-black' : 'text-zinc-400 hover:text-white'
                 }`}
               >
-                <Smartphone className="w-4 h-4 shrink-0" />
-                <span>1 Aparelho / Troca</span>
+                <Smartphone className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">1 Aparelho</span>
               </button>
               <button
                 type="button"
                 onClick={() => setMode('multi')}
-                className={`min-h-[42px] px-3 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap ${
+                className={`min-h-[42px] px-2 rounded-lg text-[11px] sm:text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap ${
                   mode === 'multi' ? 'bg-[#D4AF37] text-black' : 'text-zinc-400 hover:text-white'
                 }`}
               >
-                <Layers className="w-4 h-4 shrink-0" />
-                <span>Várias Opções ({multiOptions.length})</span>
+                <Layers className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">Opções ({multiOptions.length})</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setMode('catalog')}
+                className={`min-h-[42px] px-2 rounded-lg text-[11px] sm:text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap ${
+                  mode === 'catalog' ? 'bg-[#D4AF37] text-black' : 'text-zinc-400 hover:text-white'
+                }`}
+              >
+                <List className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">Tabela ({catalogItems.length})</span>
               </button>
             </div>
 
@@ -699,21 +948,23 @@ export function QuoteImageSheet({
 
             {/* Common Header / Customer / Footer */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2 border-t border-[#202028]">
-              <div className="space-y-1">
-                <label htmlFor="qi-customer" className="block text-[11px] text-zinc-400">
-                  Nome do Cliente (opcional)
-                </label>
-                <input
-                  id="qi-customer"
-                  type="text"
-                  autoCapitalize="words"
-                  value={customerName}
-                  onChange={(e) => setCustomerName(e.target.value)}
-                  onBlur={() => setCustomerName((v) => formatTitleName(v))}
-                  placeholder="Ex: Paulo"
-                  className="w-full min-h-[42px] px-3 rounded-xl bg-[#09090B] border border-[#26262E] text-white text-sm placeholder:text-zinc-600 focus:outline-none focus:border-[#D4AF37]"
-                />
-              </div>
+              {mode !== 'catalog' && (
+                <div className="space-y-1">
+                  <label htmlFor="qi-customer" className="block text-[11px] text-zinc-400">
+                    Nome do Cliente (opcional)
+                  </label>
+                  <input
+                    id="qi-customer"
+                    type="text"
+                    autoCapitalize="words"
+                    value={customerName}
+                    onChange={(e) => setCustomerName(e.target.value)}
+                    onBlur={() => setCustomerName((v) => formatTitleName(v))}
+                    placeholder="Ex: Paulo"
+                    className="w-full min-h-[42px] px-3 rounded-xl bg-[#09090B] border border-[#26262E] text-white text-sm placeholder:text-zinc-600 focus:outline-none focus:border-[#D4AF37]"
+                  />
+                </div>
+              )}
 
               <div className="space-y-1">
                 <label htmlFor="qi-subtitle" className="block text-[11px] text-zinc-400">
@@ -1018,7 +1269,7 @@ export function QuoteImageSheet({
                   </div>
                 </div>
               </div>
-            ) : (
+            ) : mode === 'multi' ? (
               /* MODE 2: Multi-Option Comparison Card */
               <div className="space-y-3.5 pt-2 border-t border-[#202028]">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -1184,6 +1435,278 @@ export function QuoteImageSheet({
                             const raw = e.target.value;
                             setMultiPriceDrafts((prev) => ({ ...prev, [opt.id]: raw }));
                             updateMultiOption(opt.id, { price: parsePrice(raw) });
+                          }}
+                          placeholder="R$"
+                          className="w-28 min-h-[36px] px-2.5 rounded-lg bg-[#09090B] border border-[#26262E] text-white font-mono-tabular font-semibold text-xs focus:outline-none focus:border-[#D4AF37]"
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              /* MODE 3: Tabela de Lacrados (Full Catalog Image) */
+              <div className="space-y-3.5 pt-2 border-t border-[#202028]">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div className="space-y-1">
+                    <label htmlFor="qi-cat-headline" className="block text-[11px] text-zinc-400">
+                      Título da Tabela
+                    </label>
+                    <input
+                      id="qi-cat-headline"
+                      type="text"
+                      value={catalogHeadline}
+                      onChange={(e) => setCatalogHeadline(e.target.value)}
+                      placeholder="Tabela de Lacrados"
+                      className="w-full min-h-[40px] px-3 rounded-xl bg-[#09090B] border border-[#26262E] text-white text-sm placeholder:text-zinc-600 focus:outline-none focus:border-[#D4AF37]"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label htmlFor="qi-cat-warranty" className="block text-[11px] text-zinc-400">
+                      Linha de Garantia / Subtítulo
+                    </label>
+                    <input
+                      id="qi-cat-warranty"
+                      type="text"
+                      value={catalogWarrantyNote}
+                      onChange={(e) => setCatalogWarrantyNote(e.target.value)}
+                      placeholder="1 ano de garantia · Pronta entrega"
+                      className="w-full min-h-[40px] px-3 rounded-xl bg-[#09090B] border border-[#26262E] text-white text-sm placeholder:text-zinc-600 focus:outline-none focus:border-[#D4AF37]"
+                    />
+                  </div>
+                </div>
+
+                {/* Pricing / Installment / Visual toggles */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                  <select
+                    aria-label="Parcela exibida na tabela"
+                    value={catalogInstallmentCount}
+                    onChange={(e) => setCatalogInstallmentCount(Number(e.target.value))}
+                    className="min-h-[38px] px-2.5 rounded-xl bg-[#09090B] border border-[#26262E] text-white text-xs font-semibold focus:outline-none focus:border-[#D4AF37]"
+                  >
+                    <option value={12}>12x cartão</option>
+                    <option value={10}>10x cartão</option>
+                    <option value={6}>6x cartão</option>
+                    <option value={3}>3x cartão</option>
+                    <option value={0}>Sem parcela</option>
+                  </select>
+
+                  <select
+                    aria-label="Texto ao lado do valor à vista"
+                    value={catalogPriceLabel}
+                    onChange={(e) => setCatalogPriceLabel(e.target.value as CatalogPriceLabel)}
+                    className="min-h-[38px] px-2.5 rounded-xl bg-[#09090B] border border-[#26262E] text-white text-xs font-semibold focus:outline-none focus:border-[#D4AF37]"
+                  >
+                    <option value="à vista">à vista</option>
+                    <option value="no Pix">no Pix</option>
+                    <option value="Pix / à vista">Pix / à vista</option>
+                  </select>
+
+                  <button
+                    type="button"
+                    onClick={() => setCardBrand((b) => (b === 'visa' ? 'elo' : 'visa'))}
+                    className="min-h-[38px] px-2.5 rounded-xl bg-[#09090B] border border-[#26262E] text-xs font-semibold text-zinc-200 hover:border-zinc-500 whitespace-nowrap"
+                  >
+                    {cardBrand === 'visa' ? 'Visa / MC' : 'Elo'}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setApplyCardFee((v) => !v)}
+                    className={`min-h-[38px] px-2.5 rounded-xl border text-xs font-semibold transition-colors whitespace-nowrap ${
+                      applyCardFee
+                        ? 'bg-[#D4AF37]/15 border-[#D4AF37]/50 text-[#D4AF37]'
+                        : 'bg-[#09090B] border-[#26262E] text-zinc-400'
+                    }`}
+                  >
+                    {applyCardFee ? 'Com taxa' : 'Sem juros'}
+                  </button>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setCatalogShowDevicePhotos((v) => !v)}
+                    className={`min-h-[36px] px-3 rounded-xl border text-xs font-semibold transition-colors whitespace-nowrap ${
+                      catalogShowDevicePhotos
+                        ? 'bg-[#1A1A20] border-[#D4AF37]/60 text-white'
+                        : 'bg-[#09090B] border-[#26262E] text-zinc-400'
+                    }`}
+                  >
+                    {catalogShowDevicePhotos ? 'Foto do aparelho: Ligada' : 'Foto do aparelho: Oculta'}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setCatalogShowColorDots((v) => !v)}
+                    className={`min-h-[36px] px-3 rounded-xl border text-xs font-semibold transition-colors whitespace-nowrap ${
+                      catalogShowColorDots
+                        ? 'bg-[#1A1A20] border-[#D4AF37]/60 text-white'
+                        : 'bg-[#09090B] border-[#26262E] text-zinc-400'
+                    }`}
+                  >
+                    {catalogShowColorDots ? 'Bolinhas de cor: Ligadas' : 'Bolinhas de cor: Ocultas'}
+                  </button>
+
+                  {catalogItems.some((i) => i.featured) && (
+                    <input
+                      type="text"
+                      aria-label="Título da seção de destaque"
+                      value={catalogFeaturedTitle}
+                      onChange={(e) => setCatalogFeaturedTitle(e.target.value)}
+                      placeholder="Lançamentos"
+                      className="min-h-[36px] w-40 px-2.5 rounded-xl bg-[#09090B] border border-[#D4AF37]/40 text-white text-xs focus:outline-none focus:border-[#D4AF37]"
+                    />
+                  )}
+                </div>
+
+                {/* Add / Reload controls */}
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <button
+                    type="button"
+                    onClick={handleReloadCatalogFromStock}
+                    className="min-h-[40px] px-3 rounded-xl bg-[#1A1A20] hover:bg-[#24242C] border border-[#D4AF37]/40 text-[#D4AF37] text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5 shrink-0" />
+                    <span>Puxar lacrados</span>
+                  </button>
+
+                  {availableDevices.length > 0 && (
+                    <div className="flex-1 flex gap-1.5 min-w-0">
+                      <select
+                        aria-label="Adicionar aparelho do estoque na tabela"
+                        value={addCatalogStockId}
+                        onChange={(e) => setAddCatalogStockId(e.target.value)}
+                        className="flex-1 min-w-0 min-h-[40px] px-2.5 rounded-xl bg-[#09090B] border border-[#26262E] text-white text-xs focus:outline-none focus:border-[#D4AF37]"
+                      >
+                        {availableDevices.map((d) => (
+                          <option key={d.id} value={d.id}>
+                            {formatDeviceModelName(d.model)} {formatStorage(d.storageGb)} ·{' '}
+                            {d.condition === 'lacrado' ? 'Lacrado' : 'Seminovo'}
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        onClick={handleAddCatalogFromStock}
+                        className="min-h-[40px] px-3 rounded-xl bg-[#1A1A20] hover:bg-[#24242C] text-zinc-200 text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Add</span>
+                      </button>
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={handleAddCustomCatalogItem}
+                    className="min-h-[40px] px-3 rounded-xl bg-[#09090B] border border-[#26262E] hover:border-zinc-500 text-zinc-200 text-xs font-semibold inline-flex items-center justify-center gap-1 whitespace-nowrap"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Avulso</span>
+                  </button>
+                </div>
+
+                <p className="text-[11px] text-zinc-500">
+                  Separe as cores por vírgula (ex: <span className="text-zinc-300">Azul, Preto, Prata</span>). Toque na estrela para destacar em <span className="text-[#D4AF37]">{catalogFeaturedTitle || 'Lançamentos'}</span>.
+                </p>
+
+                {/* Editable Catalog Rows */}
+                <div className="divide-y divide-[#202028] border-t border-b border-[#202028]">
+                  {catalogItems.map((item, idx) => (
+                    <div key={item.id} className="py-2.5 space-y-2">
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-xs font-mono-tabular text-zinc-500 w-5 shrink-0">
+                          {idx + 1}.
+                        </span>
+                        <input
+                          type="text"
+                          value={item.model}
+                          onChange={(e) => updateCatalogItem(item.id, { model: e.target.value })}
+                          placeholder="Modelo (ex: iPhone 16)"
+                          className="flex-1 min-w-0 min-h-[38px] px-2.5 rounded-lg bg-[#09090B] border border-[#26262E] text-white text-xs font-semibold focus:outline-none focus:border-[#D4AF37]"
+                        />
+                        <select
+                          aria-label="Memória do modelo"
+                          value={item.storageGb}
+                          onChange={(e) =>
+                            updateCatalogItem(item.id, { storageGb: Number(e.target.value) })
+                          }
+                          className="w-20 min-h-[38px] px-1.5 rounded-lg bg-[#09090B] border border-[#26262E] text-white text-xs font-mono-tabular focus:outline-none focus:border-[#D4AF37]"
+                        >
+                          {SCHEMA_LIMITS.STORAGE_OPTIONS.map((gb) => (
+                            <option key={gb} value={gb}>
+                              {formatStorage(gb)}
+                            </option>
+                          ))}
+                        </select>
+                        <div className="flex items-center gap-0.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => updateCatalogItem(item.id, { featured: !item.featured })}
+                            aria-label={
+                              item.featured ? 'Remover destaque de lançamento' : 'Destacar como lançamento'
+                            }
+                            title={item.featured ? 'Em Lançamentos' : 'Mover para Lançamentos'}
+                            className={`min-w-[32px] min-h-[32px] rounded-lg flex items-center justify-center transition-colors ${
+                              item.featured
+                                ? 'text-[#D4AF37] bg-[#D4AF37]/15'
+                                : 'text-zinc-500 hover:text-zinc-200'
+                            }`}
+                          >
+                            <Star className={`w-3.5 h-3.5 ${item.featured ? 'fill-current' : ''}`} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => moveCatalogItem(idx, -1)}
+                            disabled={idx === 0}
+                            aria-label="Mover modelo para cima"
+                            className="min-w-[30px] min-h-[32px] rounded-lg flex items-center justify-center text-zinc-400 hover:text-white disabled:opacity-25"
+                          >
+                            <ArrowUp className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => moveCatalogItem(idx, 1)}
+                            disabled={idx === catalogItems.length - 1}
+                            aria-label="Mover modelo para baixo"
+                            className="min-w-[30px] min-h-[32px] rounded-lg flex items-center justify-center text-zinc-400 hover:text-white disabled:opacity-25"
+                          >
+                            <ArrowDown className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => removeCatalogItem(item.id)}
+                            aria-label="Remover modelo da tabela"
+                            className="min-w-[30px] min-h-[32px] rounded-lg flex items-center justify-center text-zinc-500 hover:text-red-400"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2 pl-6">
+                        <input
+                          type="text"
+                          value={item.colors}
+                          onChange={(e) => updateCatalogItem(item.id, { colors: e.target.value })}
+                          placeholder="Cores (ex: Azul, Preto, Prata)"
+                          className="flex-1 min-w-0 min-h-[36px] px-2.5 rounded-lg bg-[#09090B] border border-[#26262E] text-zinc-200 text-xs focus:outline-none focus:border-[#D4AF37]"
+                        />
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          value={
+                            catalogPriceDrafts[item.id] !== undefined
+                              ? catalogPriceDrafts[item.id]
+                              : item.price > 0
+                                ? String(item.price).replace('.', ',')
+                                : ''
+                          }
+                          onChange={(e) => {
+                            const raw = e.target.value;
+                            setCatalogPriceDrafts((prev) => ({ ...prev, [item.id]: raw }));
+                            updateCatalogItem(item.id, { price: parsePrice(raw) });
                           }}
                           placeholder="R$"
                           className="w-28 min-h-[36px] px-2.5 rounded-lg bg-[#09090B] border border-[#26262E] text-white font-mono-tabular font-semibold text-xs focus:outline-none focus:border-[#D4AF37]"

@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Check, Copy, Image as ImageIcon, RotateCcw, Share2, X } from 'lucide-react';
 import type { DeviceCondition, DeviceItem, StoreSettings } from '../types';
 import type { QuoteInitialPayload } from '../utils/quoteImageCanvas';
+import { buildCatalogItemsFromDevices } from './QuoteImageSheet';
 import {
   calculateInstallment,
   formatBRL,
@@ -397,6 +398,13 @@ export function WhatsAppListSheet({
             <button
               type="button"
               onClick={() => {
+                if (conditionScope === 'lacrado') {
+                  onExportImage({
+                    mode: 'catalog',
+                    catalogItems: buildCatalogItemsFromDevices(filteredDevices),
+                  });
+                  return;
+                }
                 const picked = filteredDevices.slice(0, 6);
                 onExportImage({
                   mode: 'multi',
@@ -426,7 +434,7 @@ export function WhatsAppListSheet({
               className="min-h-[48px] px-3.5 rounded-xl bg-[#1A1A20] hover:bg-[#24242C] border border-[#D4AF37]/40 text-[#D4AF37] font-semibold text-sm flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
             >
               <ImageIcon className="w-4 h-4 shrink-0" />
-              <span>Imagem</span>
+              <span>{conditionScope === 'lacrado' ? 'Imagem Tabela' : 'Imagem'}</span>
             </button>
           )}
           {canShare && (
