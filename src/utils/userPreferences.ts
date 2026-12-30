@@ -11,7 +11,12 @@ export function loadUserPreferences(uid?: string | null): UserPreferences {
     if (!raw) return { ...DEFAULT_USER_PREFERENCES };
     const parsed = JSON.parse(raw) as Partial<UserPreferences>;
     return {
-      defaultTab: parsed.defaultTab === 'relatorios' ? 'relatorios' : 'estoque',
+      defaultTab:
+        parsed.defaultTab === 'relatorios'
+          ? 'relatorios'
+          : parsed.defaultTab === 'reparos'
+            ? 'reparos'
+            : 'estoque',
       defaultInventorySort:
         parsed.defaultInventorySort === 'menor_preco' ||
         parsed.defaultInventorySort === 'maior_preco' ||

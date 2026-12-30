@@ -7,9 +7,7 @@ import {
   limit,
   query,
   serverTimestamp,
-  setDoc,
   Timestamp,
-  updateDoc,
   writeBatch,
 } from 'firebase/firestore';
 import { db, handleFirestoreError, logFirestoreError, OperationType } from '../firebase';
@@ -587,105 +585,96 @@ export async function updateRepairOrder(
     trackingUpdate.expiresAt = activeExpiry;
   }
 
-  // Step 1: Update primary repair order document
-  try {
-    await updateDoc(repairRef, repairUpdate);
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, `repairs/${existing.id}`);
-  }
-
   const warnings: string[] = [];
+  const batch = writeBatch(db);
+  batch.update(repairRef, repairUpdate);
 
-  // Step 2: Sync public customer tracking projection
+  // Sync public customer tracking projection inside the same atomic batch
   if (trackingRef) {
+    let trackingExists: boolean | null = null;
     try {
-      let trackingExists = true;
-      try {
-        const snap = await getDoc(trackingRef);
-        trackingExists = snap.exists();
-      } catch {
-        trackingExists = true;
-      }
-
-      if (trackingExists) {
-        await updateDoc(trackingRef, trackingUpdate);
-      } else {
-        const safeOrderCode = clampString(
-          existing.orderCode || 'OS-000',
-          SCHEMA_LIMITS.REPAIR_ORDER_CODE_MAX
-        );
-        const fallbackExpiry =
-          status === 'entregue' || status === 'cancelado'
-            ? Timestamp.fromDate(computeTrackingExpiry(status))
-            : existing.trackingExpiresAt && !wasTerminal
-              ? existing.trackingExpiresAt
-              : Timestamp.fromDate(computeTrackingExpiry(status));
-        await setDoc(trackingRef, {
-          orderCode: safeOrderCode.length >= 3 ? safeOrderCode : 'OS-000',
-          customerFirstName: getFirstName(customerName),
-          deviceModel,
-          ...(deviceStorageGb ? { deviceStorageGb } : {}),
-          ...(deviceColor.length >= 2 ? { deviceColor } : {}),
-          problemSummary: problemDescription,
-          ...(publicNotes ? { publicNotes } : {}),
-          status,
-          ...(estimatedPrice !== undefined ? { estimatedPrice } : {}),
-          ...(finalPrice !== undefined ? { finalPrice } : {}),
-          ...(warrantyDays !== undefined ? { warrantyDays } : {}),
-          ...(warrantyTerms ? { warrantyTerms } : {}),
-          ...(estimatedReadyLabel ? { estimatedReadyLabel } : {}),
-          ...(existing.shareChecklist && existing.entryChecklist
-            ? { entryChecklist: existing.entryChecklist }
-            : {}),
-          ...(existing.shareChecklist && existing.exitChecklist
-            ? { exitChecklist: existing.exitChecklist }
-            : {}),
-          ...(existing.shareChecklist && existing.entryChecklistNote
-            ? { entryChecklistNote: existing.entryChecklistNote }
-            : {}),
-          ...(existing.shareChecklist && existing.exitChecklistNote
-            ? { exitChecklistNote: existing.exitChecklistNote }
-            : {}),
-          storeName,
-          ...(storePhone ? { storePhone } : {}),
-          ...(storeAddress ? { storeAddress } : {}),
-          timeline,
-          revoked: existing.trackingRevoked === true,
-          expiresAt: fallbackExpiry,
-          tokenVersion: existing.trackingVersion ?? 2,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-          ...(status === 'pronto' ? { readyAt: serverTimestamp() } : {}),
-          ...(status === 'entregue' ? { deliveredAt: serverTimestamp() } : {}),
-        });
-      }
+      const snap = await getDoc(trackingRef);
+      trackingExists = snap.exists();
     } catch (error) {
-      console.warn('[Firestore Error - repairTracking sync on edit]:', error);
+      logFirestoreError(error, OperationType.GET, `repairTracking/${trackingDocId}`);
       warnings.push('link público (repairTracking)');
+    }
+
+    if (trackingExists === true) {
+      batch.update(trackingRef, trackingUpdate);
+    } else if (trackingExists === false) {
+      const safeOrderCode = clampString(
+        existing.orderCode || 'OS-000',
+        SCHEMA_LIMITS.REPAIR_ORDER_CODE_MAX
+      );
+      const fallbackExpiry =
+        status === 'entregue' || status === 'cancelado'
+          ? Timestamp.fromDate(computeTrackingExpiry(status))
+          : existing.trackingExpiresAt && !wasTerminal
+            ? existing.trackingExpiresAt
+            : Timestamp.fromDate(computeTrackingExpiry(status));
+      batch.set(trackingRef, {
+        orderCode: safeOrderCode.length >= 3 ? safeOrderCode : 'OS-000',
+        customerFirstName: getFirstName(customerName),
+        deviceModel,
+        ...(deviceStorageGb ? { deviceStorageGb } : {}),
+        ...(deviceColor.length >= 2 ? { deviceColor } : {}),
+        problemSummary: problemDescription,
+        ...(publicNotes ? { publicNotes } : {}),
+        status,
+        ...(estimatedPrice !== undefined ? { estimatedPrice } : {}),
+        ...(finalPrice !== undefined ? { finalPrice } : {}),
+        ...(warrantyDays !== undefined ? { warrantyDays } : {}),
+        ...(warrantyTerms ? { warrantyTerms } : {}),
+        ...(estimatedReadyLabel ? { estimatedReadyLabel } : {}),
+        ...(existing.shareChecklist && existing.entryChecklist
+          ? { entryChecklist: existing.entryChecklist }
+          : {}),
+        ...(existing.shareChecklist && existing.exitChecklist
+          ? { exitChecklist: existing.exitChecklist }
+          : {}),
+        ...(existing.shareChecklist && existing.entryChecklistNote
+          ? { entryChecklistNote: existing.entryChecklistNote }
+          : {}),
+        ...(existing.shareChecklist && existing.exitChecklistNote
+          ? { exitChecklistNote: existing.exitChecklistNote }
+          : {}),
+        storeName,
+        ...(storePhone ? { storePhone } : {}),
+        ...(storeAddress ? { storeAddress } : {}),
+        timeline,
+        revoked: existing.trackingRevoked === true,
+        expiresAt: fallbackExpiry,
+        tokenVersion: existing.trackingVersion ?? 2,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+        ...(status === 'pronto' ? { readyAt: serverTimestamp() } : {}),
+        ...(status === 'entregue' ? { deliveredAt: serverTimestamp() } : {}),
+      });
     }
   }
 
-  // Step 3: Append audit log entry
+  batch.set(
+    auditRef,
+    buildAuditPayload(
+      actor,
+      'UPDATE_REPAIR',
+      existing.id,
+      statusChanged
+        ? `Atualizou ${existing.orderCode} (${deviceModel}) para ${REPAIR_STATUS_LABELS[status]}`
+        : `Editou ${existing.orderCode} (${deviceModel})`
+    )
+  );
+
   try {
-    await setDoc(
-      auditRef,
-      buildAuditPayload(
-        actor,
-        'UPDATE_REPAIR',
-        existing.id,
-        statusChanged
-          ? `Atualizou ${existing.orderCode} (${deviceModel}) para ${REPAIR_STATUS_LABELS[status]}`
-          : `Editou ${existing.orderCode} (${deviceModel})`
-      )
-    );
+    await batch.commit();
   } catch (error) {
-    console.warn('[Firestore Error - auditLogs update]:', error);
-    warnings.push('auditoria (auditLogs)');
+    handleFirestoreError(error, OperationType.WRITE, `repairs/${existing.id}`);
   }
 
   if (warnings.length > 0) {
     return {
-      warning: `OS salva, mas não foi possível atualizar: ${warnings.join(' e ')}.`,
+      warning: `OS salva, mas não foi possível sincronizar: ${warnings.join(' e ')}.`,
     };
   }
   return {};
@@ -751,141 +740,132 @@ export async function updateRepairStatus(
     ...(nextExpiry ? { trackingExpiresAt: nextExpiry } : {}),
   };
 
-  // Step 1: Update primary repair order document
-  try {
-    await updateDoc(repairRef, repairUpdate);
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, `repairs/${existing.id}`);
-  }
-
   const warnings: string[] = [];
+  const batch = writeBatch(db);
+  batch.update(repairRef, repairUpdate);
 
-  // Step 2: Sync public customer tracking projection
+  // Sync public customer tracking projection atomically
   if (trackingRef) {
+    let trackingExists: boolean | null = null;
     try {
-      let trackingExists = true;
-      try {
-        const trackingSnap = await getDoc(trackingRef);
-        trackingExists = trackingSnap.exists();
-      } catch {
-        trackingExists = true;
-      }
-
-      if (trackingExists) {
-        const trackingUpdate: Record<string, unknown> = {
-          status: nextStatus,
-          storeName,
-          timeline,
-          updatedAt: serverTimestamp(),
-          ...(cleanNote ? { publicNotes: cleanNote } : {}),
-          storePhone: storePhone ? storePhone : deleteField(),
-          storeAddress: storeAddress ? storeAddress : deleteField(),
-          warrantyTerms: warrantyTerms ? warrantyTerms : deleteField(),
-          ...(nextStatus === 'pronto' ? { readyAt: serverTimestamp() } : {}),
-          ...(nextStatus === 'entregue'
-            ? { deliveredAt: serverTimestamp() }
-            : wasTerminal && !isTerminal && existing.deliveredAt
-              ? { deliveredAt: deleteField() }
-              : {}),
-          ...(nextExpiry ? { expiresAt: nextExpiry } : {}),
-        };
-        await updateDoc(trackingRef, trackingUpdate);
-      } else {
-        const rawProblem = clampString(
-          existing.problemDescription || '',
-          SCHEMA_LIMITS.REPAIR_PROBLEM_MAX
-        );
-        const safeOrderCode = clampString(
-          existing.orderCode || 'OS',
-          SCHEMA_LIMITS.REPAIR_ORDER_CODE_MAX
-        );
-        const safeModel = clampString(
-          existing.deviceModel || '',
-          SCHEMA_LIMITS.MODEL_MAX
-        );
-        const safeStorage = cleanOptionalStorage(existing.deviceStorageGb);
-        const safeColor = existing.deviceColor
-          ? clampString(existing.deviceColor, SCHEMA_LIMITS.COLOR_MAX)
-          : '';
-        const safeEstimated = cleanOptionalPrice(existing.estimatedPrice);
-        const safeFinal = cleanOptionalPrice(existing.finalPrice);
-        const safeWarranty = cleanOptionalWarranty(existing.warrantyDays);
-        const safeReadyLabel = existing.estimatedReadyLabel
-          ? clampString(existing.estimatedReadyLabel, SCHEMA_LIMITS.REPAIR_READY_LABEL_MAX)
-          : '';
-        const safePublicNotes = cleanNote
-          ? cleanNote
-          : existing.publicNotes
-            ? clampString(existing.publicNotes, SCHEMA_LIMITS.REPAIR_NOTES_MAX)
-            : '';
-
-        await setDoc(trackingRef, {
-          orderCode: safeOrderCode.length >= 3 ? safeOrderCode : 'OS-000',
-          customerFirstName: getFirstName(existing.customerName || 'Cliente'),
-          deviceModel: safeModel.length >= 2 ? safeModel : 'Aparelho',
-          ...(safeStorage ? { deviceStorageGb: safeStorage } : {}),
-          ...(safeColor.length >= 2 ? { deviceColor: safeColor } : {}),
-          problemSummary: rawProblem.length >= 3 ? rawProblem : 'Reparo em assistência',
-          ...(safePublicNotes ? { publicNotes: safePublicNotes } : {}),
-          status: nextStatus,
-          ...(safeEstimated !== undefined ? { estimatedPrice: safeEstimated } : {}),
-          ...(safeFinal !== undefined ? { finalPrice: safeFinal } : {}),
-          ...(safeWarranty !== undefined ? { warrantyDays: safeWarranty } : {}),
-          ...(warrantyTerms ? { warrantyTerms } : {}),
-          ...(safeReadyLabel ? { estimatedReadyLabel: safeReadyLabel } : {}),
-          ...(existing.shareChecklist && existing.entryChecklist
-            ? { entryChecklist: existing.entryChecklist }
-            : {}),
-          ...(existing.shareChecklist && existing.exitChecklist
-            ? { exitChecklist: existing.exitChecklist }
-            : {}),
-          ...(existing.shareChecklist && existing.entryChecklistNote
-            ? { entryChecklistNote: existing.entryChecklistNote }
-            : {}),
-          ...(existing.shareChecklist && existing.exitChecklistNote
-            ? { exitChecklistNote: existing.exitChecklistNote }
-            : {}),
-          storeName,
-          ...(storePhone ? { storePhone } : {}),
-          ...(storeAddress ? { storeAddress } : {}),
-          timeline,
-          revoked: existing.trackingRevoked === true,
-          expiresAt:
-            nextExpiry ??
-            existing.trackingExpiresAt ??
-            Timestamp.fromDate(computeTrackingExpiry(nextStatus)),
-          tokenVersion: existing.trackingVersion ?? 2,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-          ...(nextStatus === 'pronto' ? { readyAt: serverTimestamp() } : {}),
-          ...(nextStatus === 'entregue' ? { deliveredAt: serverTimestamp() } : {}),
-        });
-      }
+      const trackingSnap = await getDoc(trackingRef);
+      trackingExists = trackingSnap.exists();
     } catch (error) {
-      logFirestoreError(error, OperationType.WRITE, `repairTracking/${trackingDocId}`);
+      logFirestoreError(error, OperationType.GET, `repairTracking/${trackingDocId}`);
       warnings.push('link público (repairTracking)');
+    }
+
+    if (trackingExists === true) {
+      const trackingUpdate: Record<string, unknown> = {
+        status: nextStatus,
+        storeName,
+        timeline,
+        updatedAt: serverTimestamp(),
+        ...(cleanNote ? { publicNotes: cleanNote } : {}),
+        storePhone: storePhone ? storePhone : deleteField(),
+        storeAddress: storeAddress ? storeAddress : deleteField(),
+        warrantyTerms: warrantyTerms ? warrantyTerms : deleteField(),
+        ...(nextStatus === 'pronto' ? { readyAt: serverTimestamp() } : {}),
+        ...(nextStatus === 'entregue'
+          ? { deliveredAt: serverTimestamp() }
+          : wasTerminal && !isTerminal && existing.deliveredAt
+            ? { deliveredAt: deleteField() }
+            : {}),
+        ...(nextExpiry ? { expiresAt: nextExpiry } : {}),
+      };
+      batch.update(trackingRef, trackingUpdate);
+    } else if (trackingExists === false) {
+      const rawProblem = clampString(
+        existing.problemDescription || '',
+        SCHEMA_LIMITS.REPAIR_PROBLEM_MAX
+      );
+      const safeOrderCode = clampString(
+        existing.orderCode || 'OS',
+        SCHEMA_LIMITS.REPAIR_ORDER_CODE_MAX
+      );
+      const safeModel = clampString(
+        existing.deviceModel || '',
+        SCHEMA_LIMITS.MODEL_MAX
+      );
+      const safeStorage = cleanOptionalStorage(existing.deviceStorageGb);
+      const safeColor = existing.deviceColor
+        ? clampString(existing.deviceColor, SCHEMA_LIMITS.COLOR_MAX)
+        : '';
+      const safeEstimated = cleanOptionalPrice(existing.estimatedPrice);
+      const safeFinal = cleanOptionalPrice(existing.finalPrice);
+      const safeWarranty = cleanOptionalWarranty(existing.warrantyDays);
+      const safeReadyLabel = existing.estimatedReadyLabel
+        ? clampString(existing.estimatedReadyLabel, SCHEMA_LIMITS.REPAIR_READY_LABEL_MAX)
+        : '';
+      const safePublicNotes = cleanNote
+        ? cleanNote
+        : existing.publicNotes
+          ? clampString(existing.publicNotes, SCHEMA_LIMITS.REPAIR_NOTES_MAX)
+          : '';
+
+      batch.set(trackingRef, {
+        orderCode: safeOrderCode.length >= 3 ? safeOrderCode : 'OS-000',
+        customerFirstName: getFirstName(existing.customerName || 'Cliente'),
+        deviceModel: safeModel.length >= 2 ? safeModel : 'Aparelho',
+        ...(safeStorage ? { deviceStorageGb: safeStorage } : {}),
+        ...(safeColor.length >= 2 ? { deviceColor: safeColor } : {}),
+        problemSummary: rawProblem.length >= 3 ? rawProblem : 'Reparo em assistência',
+        ...(safePublicNotes ? { publicNotes: safePublicNotes } : {}),
+        status: nextStatus,
+        ...(safeEstimated !== undefined ? { estimatedPrice: safeEstimated } : {}),
+        ...(safeFinal !== undefined ? { finalPrice: safeFinal } : {}),
+        ...(safeWarranty !== undefined ? { warrantyDays: safeWarranty } : {}),
+        ...(warrantyTerms ? { warrantyTerms } : {}),
+        ...(safeReadyLabel ? { estimatedReadyLabel: safeReadyLabel } : {}),
+        ...(existing.shareChecklist && existing.entryChecklist
+          ? { entryChecklist: existing.entryChecklist }
+          : {}),
+        ...(existing.shareChecklist && existing.exitChecklist
+          ? { exitChecklist: existing.exitChecklist }
+          : {}),
+        ...(existing.shareChecklist && existing.entryChecklistNote
+          ? { entryChecklistNote: existing.entryChecklistNote }
+          : {}),
+        ...(existing.shareChecklist && existing.exitChecklistNote
+          ? { exitChecklistNote: existing.exitChecklistNote }
+          : {}),
+        storeName,
+        ...(storePhone ? { storePhone } : {}),
+        ...(storeAddress ? { storeAddress } : {}),
+        timeline,
+        revoked: existing.trackingRevoked === true,
+        expiresAt:
+          nextExpiry ??
+          existing.trackingExpiresAt ??
+          Timestamp.fromDate(computeTrackingExpiry(nextStatus)),
+        tokenVersion: existing.trackingVersion ?? 2,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+        ...(nextStatus === 'pronto' ? { readyAt: serverTimestamp() } : {}),
+        ...(nextStatus === 'entregue' ? { deliveredAt: serverTimestamp() } : {}),
+      });
     }
   }
 
-  // Step 3: Append audit log entry
+  batch.set(
+    auditRef,
+    buildAuditPayload(
+      actor,
+      'UPDATE_REPAIR',
+      existing.id,
+      `Alterou ${existing.orderCode} (${existing.deviceModel}) para ${REPAIR_STATUS_LABELS[nextStatus]}`
+    )
+  );
+
   try {
-    await setDoc(
-      auditRef,
-      buildAuditPayload(
-        actor,
-        'UPDATE_REPAIR',
-        existing.id,
-        `Alterou ${existing.orderCode} (${existing.deviceModel}) para ${REPAIR_STATUS_LABELS[nextStatus]}`
-      )
-    );
+    await batch.commit();
   } catch (error) {
-    console.warn('[Firestore Error - auditLogs create]:', error);
-    warnings.push('auditoria (auditLogs)');
+    handleFirestoreError(error, OperationType.WRITE, `repairs/${existing.id}`);
   }
 
   if (warnings.length > 0) {
     return {
-      warning: `Status da OS salvo, mas não foi possível atualizar: ${warnings.join(' e ')}.`,
+      warning: `Status da OS salvo, mas não foi possível sincronizar: ${warnings.join(' e ')}.`,
     };
   }
   return {};
@@ -926,44 +906,47 @@ export async function saveRepairChecklist(
     updatedAt: serverTimestamp(),
   };
 
-  try {
-    await updateDoc(repairRef, repairPatch);
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, `repairs/${existing.id}`);
-  }
-
   let warning: string | undefined;
+  const batch = writeBatch(db);
+  batch.update(repairRef, repairPatch);
 
   const trackingDocId = getRepairTrackingDocId(existing);
   if (isValidTrackingTokenSyntax(trackingDocId)) {
     const trackingRef = doc(db, 'repairTracking', trackingDocId);
     try {
-      const trackingPatch: Record<string, unknown> = {
-        entryChecklist: share && hasEntry ? cleanEntry : deleteField(),
-        exitChecklist: share && hasExit ? cleanExit : deleteField(),
-        entryChecklistNote: share && entryNote ? entryNote : deleteField(),
-        exitChecklistNote: share && exitNote ? exitNote : deleteField(),
-        updatedAt: serverTimestamp(),
-      };
-      await updateDoc(trackingRef, trackingPatch);
+      const snap = await getDoc(trackingRef);
+      if (snap.exists()) {
+        const trackingPatch: Record<string, unknown> = {
+          entryChecklist: share && hasEntry ? cleanEntry : deleteField(),
+          exitChecklist: share && hasExit ? cleanExit : deleteField(),
+          entryChecklistNote: share && entryNote ? entryNote : deleteField(),
+          exitChecklistNote: share && exitNote ? exitNote : deleteField(),
+          updatedAt: serverTimestamp(),
+        };
+        batch.update(trackingRef, trackingPatch);
+      } else {
+        warning = 'Checklist salvo na OS, mas o link público não foi encontrado para sincronizar.';
+      }
     } catch (error) {
-      logFirestoreError(error, OperationType.UPDATE, `repairTracking/${trackingDocId}`);
+      logFirestoreError(error, OperationType.GET, `repairTracking/${trackingDocId}`);
       warning = 'Checklist salvo na OS, mas não foi possível sincronizar com o link público.';
     }
   }
 
+  batch.set(
+    doc(collection(db, 'auditLogs')),
+    buildAuditPayload(
+      actor,
+      'UPDATE_REPAIR',
+      existing.id,
+      `Atualizou checklist de ${existing.orderCode} (${existing.deviceModel})`
+    )
+  );
+
   try {
-    await setDoc(
-      doc(collection(db, 'auditLogs')),
-      buildAuditPayload(
-        actor,
-        'UPDATE_REPAIR',
-        existing.id,
-        `Atualizou checklist de ${existing.orderCode} (${existing.deviceModel})`
-      )
-    );
+    await batch.commit();
   } catch (error) {
-    console.warn('[Firestore Error - auditLogs checklist]:', error);
+    handleFirestoreError(error, OperationType.WRITE, `repairs/${existing.id}`);
   }
 
   return warning ? { warning } : {};

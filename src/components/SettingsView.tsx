@@ -221,8 +221,8 @@ export function SettingsView({
     (draft.whatsappListFooter || '') !== (settings.whatsappListFooter || '') ||
     Number(draft.debitFeePercent ?? 0) !== Number(settings.debitFeePercent ?? 0) ||
     draft.passCardFeeToCustomer !== settings.passCardFeeToCustomer ||
-    (draft.cardFeeCalculationMode || 'simple_markup') !==
-      (settings.cardFeeCalculationMode || 'simple_markup') ||
+    (draft.cardFeeCalculationMode || 'infinitepay_repasse') !==
+      (settings.cardFeeCalculationMode || 'infinitepay_repasse') ||
     hasRatesChange ||
     draft.defaultLabelPresetId !== settings.defaultLabelPresetId ||
     draft.defaultLabelStyleId !== settings.defaultLabelStyleId ||
@@ -336,7 +336,7 @@ export function SettingsView({
     setDraft((prev) => ({
       ...prev,
       debitFeePercent: DEFAULT_STORE_SETTINGS.debitFeePercent,
-      cardFeeCalculationMode: 'simple_markup',
+      cardFeeCalculationMode: 'infinitepay_repasse',
       installmentRates: { ...DEFAULT_INSTALLMENT_RATES },
     }));
     onNotify('info', 'Tabela InfinitePay padrão restaurada no rascunho.');
@@ -591,10 +591,11 @@ export function SettingsView({
                   <span className="block text-xs font-medium text-zinc-400">
                     Tela inicial ao abrir o aplicativo
                   </span>
-                  <div className="grid grid-cols-2 gap-1.5 p-1 bg-[#09090B] border border-[#26262E] rounded-xl">
+                  <div className="grid grid-cols-3 gap-1.5 p-1 bg-[#09090B] border border-[#26262E] rounded-xl">
                     {(
                       [
                         { id: 'estoque', label: 'Estoque' },
+                        { id: 'reparos', label: 'Reparos' },
                         { id: 'relatorios', label: 'Relatórios' },
                       ] as const
                     ).map((item) => (
@@ -1598,7 +1599,7 @@ export function SettingsView({
                     }))
                   }
                   className={`min-h-[44px] px-3 py-1.5 rounded-lg text-left transition-colors ${
-                    (draft.cardFeeCalculationMode || 'simple_markup') ===
+                    (draft.cardFeeCalculationMode || 'infinitepay_repasse') ===
                     'infinitepay_repasse'
                       ? 'bg-[#D4AF37] text-black'
                       : 'text-zinc-300 hover:text-white'
@@ -1609,7 +1610,7 @@ export function SettingsView({
                   </span>
                   <span
                     className={`block text-[10px] leading-tight mt-0.5 ${
-                      (draft.cardFeeCalculationMode || 'simple_markup') ===
+                      (draft.cardFeeCalculationMode || 'infinitepay_repasse') ===
                       'infinitepay_repasse'
                         ? 'text-black/80'
                         : 'text-zinc-400'
@@ -1627,7 +1628,7 @@ export function SettingsView({
                     }))
                   }
                   className={`min-h-[44px] px-3 py-1.5 rounded-lg text-left transition-colors ${
-                    (draft.cardFeeCalculationMode || 'simple_markup') === 'simple_markup'
+                    (draft.cardFeeCalculationMode || 'infinitepay_repasse') === 'simple_markup'
                       ? 'bg-white text-black'
                       : 'text-zinc-300 hover:text-white'
                   }`}
@@ -1635,7 +1636,7 @@ export function SettingsView({
                   <span className="block text-xs font-bold leading-tight">Acréscimo Simples</span>
                   <span
                     className={`block text-[10px] leading-tight mt-0.5 ${
-                      (draft.cardFeeCalculationMode || 'simple_markup') === 'simple_markup'
+                      (draft.cardFeeCalculationMode || 'infinitepay_repasse') === 'simple_markup'
                         ? 'text-black/80'
                         : 'text-zinc-400'
                     }`}
@@ -1693,7 +1694,7 @@ export function SettingsView({
                 12,
                 draft.installmentRates || DEFAULT_INSTALLMENT_RATES,
                 draft.passCardFeeToCustomer,
-                draft.cardFeeCalculationMode || 'simple_markup'
+                draft.cardFeeCalculationMode || 'infinitepay_repasse'
               );
               return (
                 <p className="text-xs text-zinc-400 font-mono-tabular">

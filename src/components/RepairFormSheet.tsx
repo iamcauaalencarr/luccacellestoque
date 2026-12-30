@@ -18,6 +18,7 @@ import {
 import {
   formatPhoneBR,
   formatStorage,
+  formatTitleName,
   isAppleModel,
   parseBRLInput,
   REPAIR_STATUS_LABELS,
@@ -175,7 +176,9 @@ export function RepairFormSheet({
     shareChecklist: false,
   });
   const [saving, setSaving] = useState(false);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [modelDropdownOpen, setModelDropdownOpen] = useState(false);
+  const initialSnapshotRef = useRef<string>('');
   const modelBoxRef = useRef<HTMLDivElement | null>(null);
 
   const catalogModels = useMemo(
@@ -260,7 +263,12 @@ export function RepairFormSheet({
 
   useEffect(() => {
     if (!open) return;
+    const defaultWarranty = String(settings.warrantyDaysSeminovo ?? 90);
     if (editingRepair) {
+      const nextWarranty =
+        editingRepair.warrantyDays !== undefined
+          ? String(editingRepair.warrantyDays)
+          : defaultWarranty;
       setCustomerName(editingRepair.customerName);
       setCustomerPhone(editingRepair.customerPhone);
       setDeviceModel(editingRepair.deviceModel);
@@ -279,10 +287,24 @@ export function RepairFormSheet({
       setFinalPrice(
         editingRepair.finalPrice !== undefined ? String(editingRepair.finalPrice) : ''
       );
-      setWarrantyDays(
-        editingRepair.warrantyDays !== undefined ? String(editingRepair.warrantyDays) : '90'
-      );
+      setWarrantyDays(nextWarranty);
       setEstimatedReadyLabel(editingRepair.estimatedReadyLabel || '');
+      initialSnapshotRef.current = JSON.stringify([
+        editingRepair.customerName,
+        editingRepair.customerPhone,
+        editingRepair.deviceModel,
+        editingRepair.deviceStorageGb ? String(editingRepair.deviceStorageGb) : '',
+        editingRepair.deviceColor || '',
+        editingRepair.imei || '',
+        editingRepair.problemDescription,
+        editingRepair.publicNotes || '',
+        editingRepair.internalNotes || '',
+        editingRepair.status,
+        editingRepair.estimatedPrice !== undefined ? String(editingRepair.estimatedPrice) : '',
+        editingRepair.finalPrice !== undefined ? String(editingRepair.finalPrice) : '',
+        nextWarranty,
+        editingRepair.estimatedReadyLabel || '',
+      ]);
     } else {
       setCustomerName('');
       setCustomerPhone('');
@@ -296,8 +318,24 @@ export function RepairFormSheet({
       setStatus('recebido');
       setEstimatedPrice('');
       setFinalPrice('');
-      setWarrantyDays('90');
+      setWarrantyDays(defaultWarranty);
       setEstimatedReadyLabel('');
+      initialSnapshotRef.current = JSON.stringify([
+        '',
+        '',
+        '',
+        '',
+        '',
+        '',
+        '',
+        '',
+        '',
+        'recebido',
+        '',
+        '',
+        defaultWarranty,
+        '',
+      ]);
     }
     setPendingPhotos([]);
     setChecklistDraft({
@@ -305,17 +343,60 @@ export function RepairFormSheet({
       entryChecklistNote: '',
       shareChecklist: false,
     });
+    setConfirmDiscard(false);
     setModelDropdownOpen(false);
   }, [open, editingRepair]);
+
+  const isDirty = () => {
+    const currentSnapshot = JSON.stringify([
+      customerName,
+      customerPhone,
+      deviceModel,
+      deviceStorageGb,
+      deviceColor,
+      imei,
+      problemDescription,
+      publicNotes,
+      internalNotes,
+      status,
+      estimatedPrice,
+      finalPrice,
+      warrantyDays,
+      estimatedReadyLabel,
+    ]);
+    return (
+      currentSnapshot !== initialSnapshotRef.current ||
+      pendingPhotos.length > 0 ||
+      Object.keys(checklistDraft.entryChecklist).length > 0 ||
+      checklistDraft.entryChecklistNote.trim().length > 0
+    );
+  };
+
+  const requestClose = () => {
+    if (saving) return;
+    if (isDirty()) {
+      setConfirmDiscard(true);
+      return;
+    }
+    onClose();
+  };
 
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !saving) onClose();
+      if (e.key === 'Escape' && !saving) {
+        if (confirmDiscard) {
+          setConfirmDiscard(false);
+        } else if (isDirty()) {
+          setConfirmDiscard(true);
+        } else {
+          onClose();
+        }
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, saving, onClose]);
+  });
 
   if (!open || !profile) return null;
 
@@ -414,8 +495,8 @@ export function RepairFormSheet({
         );
       } else {
         const created = await createRepairOrder(payload, settings, actor);
+        let failedPhotos = 0;
         if (pendingPhotos.length > 0) {
-          let failedPhotos = 0;
           for (const photo of pendingPhotos) {
             try {
               await addRepairPhoto(
@@ -432,13 +513,13 @@ export function RepairFormSheet({
               failedPhotos += 1;
             }
           }
-          if (failedPhotos > 0) {
-            onError(
-              `OS criada, mas ${failedPhotos} foto(s) não puderam ser enviadas. Adicione-as dentro da OS.`
-            );
-          }
         }
         onCreated(created);
+        if (failedPhotos > 0) {
+          onError(
+            `OS criada, mas ${failedPhotos} foto(s) não puderam ser enviadas. Adicione-as dentro da OS.`
+          );
+        }
       }
       onClose();
     } catch (error) {
@@ -461,7 +542,7 @@ export function RepairFormSheet({
       role="dialog"
       aria-modal="true"
       aria-labelledby="repair-form-title"
-      onClick={() => !saving && onClose()}
+      onClick={requestClose}
     >
       <div
         className="w-full sm:max-w-xl max-h-[92dvh] flex flex-col bg-[#121216] border-t sm:border border-[#26262E] rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden"
@@ -486,7 +567,7 @@ export function RepairFormSheet({
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={requestClose}
             disabled={saving}
             aria-label="Fechar"
             className="min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center text-zinc-400 hover:text-white hover:bg-[#1A1A20] transition-colors"
@@ -495,8 +576,45 @@ export function RepairFormSheet({
           </button>
         </div>
 
+        {confirmDiscard && (
+          <div className="px-5 py-3 bg-amber-500/12 border-b border-amber-500/35 flex flex-wrap items-center justify-between gap-2 shrink-0">
+            <span className="text-xs font-medium text-amber-200">
+              Descartar alterações não salvas desta OS?
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmDiscard(false)}
+                className="min-h-[34px] px-3 rounded-lg bg-[#1A1A20] hover:bg-[#24242C] text-zinc-200 text-xs font-medium"
+              >
+                Continuar editando
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setConfirmDiscard(false);
+                  onClose();
+                }}
+                className="min-h-[34px] px-3 rounded-lg bg-red-600 hover:bg-red-500 text-white text-xs font-semibold"
+              >
+                Descartar
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Form Body */}
         <form onSubmit={handleSubmit} className="overflow-y-auto px-5 py-4 space-y-4">
+          {editingRepair &&
+            (editingRepair.status === 'entregue' ||
+              editingRepair.status === 'cancelado' ||
+              editingRepair.trackingRevoked === true) && (
+              <div className="rounded-xl bg-amber-500/10 border border-amber-500/30 px-3.5 py-2.5 text-xs text-amber-100/90 leading-relaxed">
+                {editingRepair.trackingRevoked === true
+                  ? 'O link desta OS está revogado. Salvar alterações não reativa o link — gere um novo nos detalhes da OS se precisar reenviar ao cliente.'
+                  : 'Esta OS está marcada como entregue/cancelada. Links de OS encerradas podem expirar automaticamente; se precisar liberar novo acompanhamento, gere um novo link nos detalhes da OS.'}
+              </div>
+            )}
           {/* Customer section */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1.5">
@@ -509,6 +627,7 @@ export function RepairFormSheet({
                 maxLength={SCHEMA_LIMITS.CUSTOMER_MAX}
                 value={customerName}
                 onChange={(e) => setCustomerName(e.target.value)}
+                onBlur={() => setCustomerName((prev) => formatTitleName(prev))}
                 placeholder="Ex: Maria Silva"
                 className="w-full min-h-[46px] px-3.5 rounded-xl bg-[#0D0D11] border border-[#26262E] text-white placeholder:text-zinc-500 text-sm focus:outline-none focus:border-[#D4AF37]"
               />
@@ -523,7 +642,8 @@ export function RepairFormSheet({
                 required
                 maxLength={SCHEMA_LIMITS.PHONE_MAX}
                 value={customerPhone}
-                onChange={(e) => setCustomerPhone(formatPhoneBR(e.target.value))}
+                onChange={(e) => setCustomerPhone(e.target.value)}
+                onBlur={() => setCustomerPhone((prev) => formatPhoneBR(prev))}
                 placeholder="(92) 99999-9999"
                 className="w-full min-h-[46px] px-3.5 rounded-xl bg-[#0D0D11] border border-[#26262E] text-white placeholder:text-zinc-500 text-sm font-mono-tabular focus:outline-none focus:border-[#D4AF37]"
               />
@@ -866,7 +986,7 @@ export function RepairFormSheet({
           <div className="pt-2 flex flex-col-reverse sm:flex-row gap-2.5 sm:justify-end">
             <button
               type="button"
-              onClick={onClose}
+              onClick={requestClose}
               disabled={saving}
               className="min-h-[46px] px-5 rounded-xl bg-[#1A1A20] hover:bg-[#24242C] text-zinc-200 text-sm font-medium transition-colors"
             >

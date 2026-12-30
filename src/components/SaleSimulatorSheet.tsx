@@ -7,6 +7,7 @@ import {
   Copy,
   CreditCard,
   ExternalLink,
+  Image as ImageIcon,
   ShoppingBag,
   X,
 } from 'lucide-react';
@@ -30,6 +31,7 @@ import {
 } from '../utils/formatters';
 import { DeviceThumbnail } from './DeviceThumbnail';
 import { getAppleColorHex } from '../utils/appleImages';
+import type { QuoteInitialPayload } from '../utils/quoteImageCanvas';
 
 interface SaleSimulatorSheetProps {
   open: boolean;
@@ -40,6 +42,7 @@ interface SaleSimulatorSheetProps {
   onClose: () => void;
   onProceedToSell?: (device: DeviceItem) => void;
   onProceedToReserve?: (device: DeviceItem) => void;
+  onExportImage?: (payload: QuoteInitialPayload) => void;
   onNotify: (type: 'success' | 'error' | 'info', text: string) => void;
 }
 
@@ -58,6 +61,7 @@ export function SaleSimulatorSheet({
   onClose,
   onProceedToSell,
   onProceedToReserve,
+  onExportImage,
   onNotify,
 }: SaleSimulatorSheetProps) {
   const availableDevices = useMemo(
@@ -157,7 +161,7 @@ export function SaleSimulatorSheet({
     if (found) {
       const avail = getAvailableColorVariants(found);
       setSelectedColor(avail[0]?.color || formatTitleName(found.color));
-      setDevicePriceInput(String(found.price));
+      setDevicePriceInput(String(found.price).replace('.', ','));
     }
   };
 
@@ -171,7 +175,7 @@ export function SaleSimulatorSheet({
     () => getCardBrandRates(settings.installmentRates, cardBrand),
     [settings.installmentRates, cardBrand]
   );
-  const calcMode = settings.cardFeeCalculationMode || 'simple_markup';
+  const calcMode = settings.cardFeeCalculationMode || 'infinitepay_repasse';
 
   const installmentRows = useMemo(() => {
     return Array.from({ length: 12 }, (_, idx) => {
@@ -432,14 +436,11 @@ export function SaleSimulatorSheet({
                 </label>
                 <input
                   id="sim-price"
-                  type="number"
+                  type="text"
                   inputMode="decimal"
-                  step="0.01"
-                  min="1"
-                  max={SCHEMA_LIMITS.PRICE_MAX}
                   value={devicePriceInput}
-                  onWheel={(e) => e.currentTarget.blur()}
                   onChange={(e) => setDevicePriceInput(e.target.value)}
+                  placeholder="Ex: 5.890,00"
                   className="w-full min-h-[42px] px-3 rounded-xl bg-[#121216] border border-[#26262E] text-white font-mono-tabular font-semibold text-base sm:text-sm focus:outline-none focus:border-[#D4AF37]"
                 />
               </div>
@@ -450,13 +451,9 @@ export function SaleSimulatorSheet({
                 </label>
                 <input
                   id="sim-down"
-                  type="number"
+                  type="text"
                   inputMode="decimal"
-                  step="0.01"
-                  min="0"
-                  max={afterTradeIn || SCHEMA_LIMITS.PRICE_MAX}
                   value={downPaymentInput}
-                  onWheel={(e) => e.currentTarget.blur()}
                   onChange={(e) => setDownPaymentInput(e.target.value)}
                   placeholder="0,00"
                   className="w-full min-h-[42px] px-3 rounded-xl bg-[#121216] border border-[#26262E] text-white font-mono-tabular text-base sm:text-sm placeholder:text-zinc-600 focus:outline-none focus:border-[#D4AF37]"
@@ -531,15 +528,11 @@ export function SaleSimulatorSheet({
                   </label>
                   <input
                     id="sim-ti-val"
-                    type="number"
+                    type="text"
                     inputMode="decimal"
-                    step="0.01"
-                    min="0"
-                    max={grossPrice || SCHEMA_LIMITS.PRICE_MAX}
                     value={tradeInValueInput}
-                    onWheel={(e) => e.currentTarget.blur()}
                     onChange={(e) => setTradeInValueInput(e.target.value)}
-                    placeholder="2200"
+                    placeholder="2.200,00"
                     className="w-full min-h-[42px] px-3 rounded-xl bg-[#121216] border border-[#26262E] text-emerald-400 font-mono-tabular font-semibold text-base sm:text-sm placeholder:text-zinc-600 focus:outline-none focus:border-[#D4AF37]"
                   />
                 </div>
@@ -591,7 +584,11 @@ export function SaleSimulatorSheet({
                       : 'bg-[#121216] border-[#26262E] text-zinc-300'
                   }`}
                 >
-                  {applyCardFee ? 'Taxa InfinitePay repassada' : 'Sem juros (0%)'}
+                  {applyCardFee
+                    ? calcMode === 'infinitepay_repasse'
+                      ? 'Taxa InfinitePay repassada'
+                      : 'Acréscimo simples repassado'
+                    : 'Sem juros (0%)'}
                 </button>
               </div>
 
@@ -600,6 +597,15 @@ export function SaleSimulatorSheet({
                   {calcMode === 'infinitepay_repasse'
                     ? `Repasse líquido InfinitePay: loja recebe ${formatBRL(financedBalance)} livres após a taxa.`
                     : `Acréscimo simples sobre ${formatBRL(financedBalance)}.`}
+                  {(settings.debitFeePercent ?? 0) > 0 && (
+                    <>
+                      {' '}
+                      · Débito:{' '}
+                      <strong className="text-zinc-200 font-mono-tabular">
+                        {Number(settings.debitFeePercent).toFixed(2)}%
+                      </strong>
+                    </>
+                  )}
                 </p>
               )}
 
@@ -746,6 +752,49 @@ export function SaleSimulatorSheet({
             >
               <ShoppingBag className="w-4 h-4" />
               <span>Dar Baixa</span>
+            </button>
+          )}
+
+          {onExportImage && (
+            <button
+              type="button"
+              onClick={() => {
+                if (grossPrice <= 0) {
+                  onNotify('error', 'Informe o valor do aparelho para exportar a imagem.');
+                  return;
+                }
+                const extraCounts = [12, 10, 6];
+                if (selectedInstallment > 0 && !extraCounts.includes(selectedInstallment)) {
+                  extraCounts.push(selectedInstallment);
+                }
+                onExportImage({
+                  mode: 'single',
+                  customerName,
+                  single: {
+                    model: displayModel,
+                    storageGb: displayStorage,
+                    condition: displayCondition,
+                    batteryHealth:
+                      selectedDevice?.condition === 'seminovo'
+                        ? selectedDevice.batteryHealth
+                        : undefined,
+                    color: activeColor,
+                    price: grossPrice,
+                    withTradeIn,
+                    tradeInModel,
+                    tradeInStorageGb,
+                    tradeInValue,
+                    downPayment,
+                    cardBrand,
+                    applyCardFee,
+                    installmentCounts: extraCounts.sort((a, b) => b - a).slice(0, 4),
+                  },
+                });
+              }}
+              className="min-h-[46px] px-3.5 rounded-xl bg-[#1A1A20] hover:bg-[#24242C] border border-[#D4AF37]/40 text-[#D4AF37] text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
+            >
+              <ImageIcon className="w-4 h-4 shrink-0" />
+              <span>Imagem</span>
             </button>
           )}
 

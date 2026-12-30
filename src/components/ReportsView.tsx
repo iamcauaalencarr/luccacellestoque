@@ -41,6 +41,8 @@ interface ReportsViewProps {
   staff: StaffDirectoryMember[];
   settings: StoreSettings;
   loading: boolean;
+  hasMoreSales?: boolean;
+  onLoadMoreSales?: () => void;
   onOpenWarranty: (sale: SaleRecord) => void;
 }
 
@@ -71,6 +73,8 @@ export function ReportsView({
   staff,
   settings,
   loading,
+  hasMoreSales = false,
+  onLoadMoreSales,
   onOpenWarranty,
 }: ReportsViewProps) {
   const { profile } = useAuth();
@@ -207,7 +211,8 @@ export function ReportsView({
       let total = 0;
       for (const s of visibleSalesList) {
         const tradeInDeduction = s.tradeIn?.tradeInValue || 0;
-        const cashValue = Math.max(0, s.salePrice - tradeInDeduction);
+        const depositDeduction = s.depositApplied || 0;
+        const cashValue = Math.max(0, s.salePrice - tradeInDeduction - depositDeduction);
         if (s.paymentMethod === method) {
           count += 1;
           total += cashValue;
@@ -322,6 +327,11 @@ export function ReportsView({
       'Pagamento',
       'Parcelas',
       'Troca',
+      'Sinal Abatido (R$)',
+      'Taxa Debito (%)',
+      'Taxa Credito (%)',
+      'Valor Taxa (R$)',
+      'Total Cobrado (R$)',
       'Garantia (dias)',
       'Valor (R$)',
       'Cliente',
@@ -333,6 +343,13 @@ export function ReportsView({
         s.paymentMethod === 'misto' && s.paymentBreakdown
           ? `Misto (${formatPaymentBreakdown(s.paymentBreakdown)})`
           : PAYMENT_LABELS[s.paymentMethod];
+      const depositApplied = s.depositApplied ?? 0;
+      const debitFeePct = s.debitFeePercent ?? 0;
+      const creditFeePct = s.cardFeePercent ?? 0;
+      const cardFeeAmount = s.cardFeeAmount ?? 0;
+      const totalCharged =
+        s.totalCharged ??
+        Math.max(0, s.salePrice - (s.tradeIn?.tradeInValue || 0) - depositApplied) + cardFeeAmount;
       return [
         escapeCsv(formatTimestamp(s.createdAt, true)),
         escapeCsv(formatDeviceModelName(s.model)),
@@ -348,6 +365,11 @@ export function ReportsView({
             ? `${formatDeviceModelName(s.tradeIn.model)} (-${formatBRL(s.tradeIn.tradeInValue)})`
             : '-'
         ),
+        escapeCsv(depositApplied.toFixed(2).replace('.', ',')),
+        escapeCsv(debitFeePct.toFixed(2).replace('.', ',')),
+        escapeCsv(creditFeePct.toFixed(2).replace('.', ',')),
+        escapeCsv(cardFeeAmount.toFixed(2).replace('.', ',')),
+        escapeCsv(totalCharged.toFixed(2).replace('.', ',')),
         escapeCsv(
           String(
             s.warrantyDays ??
@@ -368,8 +390,11 @@ export function ReportsView({
     const link = document.createElement('a');
     link.href = url;
     link.download = `vendas-lucca-cell-${period}.csv`;
+    link.style.display = 'none';
+    document.body.appendChild(link);
     link.click();
-    URL.revokeObjectURL(url);
+    document.body.removeChild(link);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   if (loading) {
@@ -779,7 +804,7 @@ export function ReportsView({
                   </h2>
                 </div>
                 <p className="text-[11px] text-zinc-400 pl-6.5">
-                  Valores líquidos recebidos (trocas abatidas)
+                  Valores líquidos recebidos (trocas e sinais abatidos, sem taxa repassada)
                 </p>
               </div>
               {mixedSalesCount > 0 && (
@@ -884,6 +909,12 @@ export function ReportsView({
                           {sale.tradeIn
                             ? ` · Troca ${formatDeviceModelName(sale.tradeIn.model)} (-${formatBRL(sale.tradeIn.tradeInValue)})`
                             : ''}
+                          {sale.depositApplied && sale.depositApplied > 0
+                            ? ` · Sinal (-${formatBRL(sale.depositApplied)})`
+                            : ''}
+                          {sale.cardFeeAmount && sale.cardFeeAmount > 0
+                            ? ` · Taxa (+${formatBRL(sale.cardFeeAmount)})`
+                            : ''}
                           {sale.customerName ? ` · ${formatTitleName(sale.customerName)}` : ''}
                         </p>
                       </div>
@@ -894,6 +925,16 @@ export function ReportsView({
                         <span className="font-mono-tabular text-sm font-bold text-white whitespace-nowrap">
                           {formatBRL(sale.salePrice)}
                         </span>
+                        {(sale.tradeIn ||
+                          (sale.depositApplied && sale.depositApplied > 0) ||
+                          (sale.cardFeeAmount && sale.cardFeeAmount > 0)) && (
+                          <span className="text-[10px] text-zinc-500 font-mono-tabular whitespace-nowrap">
+                            bruto
+                            {sale.totalCharged !== undefined && sale.cardFeeAmount && sale.cardFeeAmount > 0
+                              ? ` · cobrado ${formatBRL(sale.totalCharged)}`
+                              : ''}
+                          </span>
+                        )}
                         <span className="text-[11px] sm:text-xs text-zinc-400 font-mono-tabular whitespace-nowrap">
                           {formatTitleName(sale.sellerName)} · {formatShortDate(sale.createdAt)}
                         </span>
@@ -914,6 +955,21 @@ export function ReportsView({
               </div>
             )}
           </section>
+
+          {hasMoreSales && onLoadMoreSales && (
+            <div className="flex flex-col sm:flex-row items-center justify-between gap-3 rounded-2xl bg-[#121216] border border-[#26262E] px-4 py-3">
+              <p className="text-xs text-zinc-400">
+                Exibindo as <strong className="text-white">{sales.length}</strong> vendas mais recentes.
+              </p>
+              <button
+                type="button"
+                onClick={onLoadMoreSales}
+                className="min-h-[40px] px-4 rounded-xl bg-[#1A1A20] hover:bg-[#24242C] border border-[#26262E] text-[#D4AF37] text-xs font-semibold whitespace-nowrap transition-colors"
+              >
+                Carregar mais vendas
+              </button>
+            </div>
+          )}
         </>
       )}
     </div>

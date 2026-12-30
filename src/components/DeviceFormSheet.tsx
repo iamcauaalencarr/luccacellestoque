@@ -96,67 +96,125 @@ export function DeviceFormSheet({
   const [scannerOpen, setScannerOpen] = useState(false);
   const [notes, setNotes] = useState('');
   const [saving, setSaving] = useState(false);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const [initialSnapshot, setInitialSnapshot] = useState('');
+
+  const buildSnapshot = (
+    cat: 'iphone' | 'android',
+    mdl: string,
+    gb: number,
+    cond: DeviceCondition,
+    bat: string,
+    col: string,
+    variants: ColorVariant[],
+    prc: string,
+    im: string,
+    nts: string
+  ) =>
+    JSON.stringify({ cat, mdl, gb, cond, bat, col, variants, prc, im, nts });
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setConfirmDiscard(false);
+      return;
+    }
     const source = editingDevice || duplicateFrom;
     if (source) {
       const cat = isAppleModel(source.model) ? 'iphone' : 'android';
-      setDeviceCategory(cat);
-      setModel(formatDeviceModelName(source.model));
-      setStorageGb(source.storageGb);
-      setCondition(cat === 'android' ? 'lacrado' : source.condition);
-      setBatteryHealth(cat === 'android' ? '100' : String(source.batteryHealth));
-      setColor(formatTitleName(source.color));
-      setColorVariants(
-        cat === 'android' || source.condition === 'lacrado'
+      const mdl = formatDeviceModelName(source.model);
+      const cond = source.condition;
+      const bat = String(source.batteryHealth);
+      const col = formatTitleName(source.color);
+      const variants =
+        source.condition === 'lacrado'
           ? getDeviceColorVariants(source)
-          : [{ color: formatTitleName(source.color), quantity: 1 }]
-      );
-      setPrice(String(source.price).replace('.', ','));
-      setImei(editingDevice ? source.imei || '' : '');
-      setNotes(editingDevice ? source.notes || '' : '');
+          : [{ color: col, quantity: 1 }];
+      const prc = String(source.price).replace('.', ',');
+      const im = editingDevice ? source.imei || '' : '';
+      const nts = editingDevice ? source.notes || '' : '';
+      setDeviceCategory(cat);
+      setModel(mdl);
+      setStorageGb(source.storageGb);
+      setCondition(cond);
+      setBatteryHealth(bat);
+      setColor(col);
+      setColorVariants(variants);
+      setPrice(prc);
+      setImei(im);
+      setNotes(nts);
+      setInitialSnapshot(buildSnapshot(cat, mdl, source.storageGb, cond, bat, col, variants, prc, im, nts));
     } else {
+      const cond = settings.defaultCondition;
+      const bat = cond === 'lacrado' ? '100' : '92';
+      const variants = [{ color: '', quantity: 1 }];
       setDeviceCategory('iphone');
       setModel('');
       setStorageGb(settings.defaultStorageGb);
-      setCondition(settings.defaultCondition);
-      setBatteryHealth(settings.defaultCondition === 'lacrado' ? '100' : '92');
+      setCondition(cond);
+      setBatteryHealth(bat);
       setColor('');
-      setColorVariants([{ color: '', quantity: 1 }]);
+      setColorVariants(variants);
       setPrice('');
       setImei('');
       setNotes('');
+      setInitialSnapshot(buildSnapshot('iphone', '', settings.defaultStorageGb, cond, bat, '', variants, '', '', ''));
     }
+    setConfirmDiscard(false);
   }, [open, editingDevice, duplicateFrom, settings.defaultCondition, settings.defaultStorageGb]);
+
+  const currentSnapshot = buildSnapshot(
+    deviceCategory,
+    model,
+    storageGb,
+    condition,
+    batteryHealth,
+    color,
+    colorVariants,
+    price,
+    imei,
+    notes
+  );
+  const isDirty = open && initialSnapshot !== '' && currentSnapshot !== initialSnapshot;
+
+  const requestClose = () => {
+    if (saving) return;
+    if (isDirty) {
+      setConfirmDiscard(true);
+    } else {
+      onClose();
+    }
+  };
 
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !saving) onClose();
+      if (e.key === 'Escape' && !saving) {
+        if (scannerOpen) return;
+        if (isDirty) {
+          setConfirmDiscard(true);
+        } else {
+          onClose();
+        }
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, saving, onClose]);
+  }, [open, saving, isDirty, scannerOpen, onClose]);
 
   if (!open || !profile) return null;
 
   const handleCategoryChange = (nextCategory: 'iphone' | 'android') => {
     setDeviceCategory(nextCategory);
-    if (nextCategory === 'android') {
-      handleConditionChange('lacrado');
-      if (model.trim() && isAppleModel(model)) {
-        setModel('');
-      }
-    } else if (model.trim() && !isAppleModel(model)) {
+    if (nextCategory === 'android' && model.trim() && isAppleModel(model)) {
+      setModel('');
+    } else if (nextCategory === 'iphone' && model.trim() && !isAppleModel(model)) {
       setModel('');
     }
   };
 
   const handleConditionChange = (next: DeviceCondition) => {
-    const effective = deviceCategory === 'android' ? 'lacrado' : next;
-    setCondition(effective);
-    if (effective === 'lacrado') {
+    setCondition(next);
+    if (next === 'lacrado') {
       setBatteryHealth('100');
       const hasValidVariant = colorVariants.some((v) => v.color.trim().length > 0);
       if (!hasValidVariant && color.trim()) {
@@ -325,7 +383,7 @@ export function DeviceFormSheet({
   return (
     <div
       onClick={(e) => {
-        if (e.target === e.currentTarget && !saving) onClose();
+        if (e.target === e.currentTarget) requestClose();
       }}
       className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
       role="dialog"
@@ -345,7 +403,7 @@ export function DeviceFormSheet({
           </h2>
           <button
             type="button"
-            onClick={onClose}
+            onClick={requestClose}
             aria-label="Fechar janela"
             className="min-w-[44px] min-h-[44px] -mr-2 flex items-center justify-center text-zinc-400 hover:text-white rounded-xl"
           >
@@ -379,53 +437,38 @@ export function DeviceFormSheet({
                       : 'text-zinc-400 hover:text-white'
                   }`}
                 >
-                  Android (Lacrado)
+                  Android
                 </button>
               </div>
             </div>
 
             {/* Condição */}
             <div className="space-y-1.5">
-              <div className="flex items-center justify-between gap-2">
-                <span className="block text-xs font-medium text-zinc-400">Condição</span>
-                {deviceCategory === 'android' && (
-                  <span className="text-[11px] font-medium text-emerald-400">
-                    Android somente lacrado
-                  </span>
-                )}
+              <span className="block text-xs font-medium text-zinc-400">Condição</span>
+              <div className="grid grid-cols-2 gap-1 p-1 bg-[#09090B] border border-[#26262E] rounded-xl">
+                <button
+                  type="button"
+                  onClick={() => handleConditionChange('lacrado')}
+                  className={`min-h-[44px] rounded-lg text-sm font-semibold transition-colors whitespace-nowrap ${
+                    condition === 'lacrado'
+                      ? 'bg-[#D4AF37] text-black shadow-sm'
+                      : 'text-zinc-400 hover:text-white'
+                  }`}
+                >
+                  Lacrado
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleConditionChange('seminovo')}
+                  className={`min-h-[44px] rounded-lg text-sm font-semibold transition-colors whitespace-nowrap ${
+                    condition === 'seminovo'
+                      ? 'bg-[#D4AF37] text-black shadow-sm'
+                      : 'text-zinc-400 hover:text-white'
+                  }`}
+                >
+                  Seminovo
+                </button>
               </div>
-              {deviceCategory === 'android' ? (
-                <div className="p-1 bg-[#09090B] border border-[#26262E] rounded-xl">
-                  <div className="min-h-[44px] rounded-lg bg-[#D4AF37] text-black text-sm font-semibold flex items-center justify-center">
-                    Lacrado (Novo na caixa)
-                  </div>
-                </div>
-              ) : (
-                <div className="grid grid-cols-2 gap-1 p-1 bg-[#09090B] border border-[#26262E] rounded-xl">
-                  <button
-                    type="button"
-                    onClick={() => handleConditionChange('lacrado')}
-                    className={`min-h-[44px] rounded-lg text-sm font-semibold transition-colors whitespace-nowrap ${
-                      condition === 'lacrado'
-                        ? 'bg-[#D4AF37] text-black shadow-sm'
-                        : 'text-zinc-400 hover:text-white'
-                    }`}
-                  >
-                    Lacrado
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleConditionChange('seminovo')}
-                    className={`min-h-[44px] rounded-lg text-sm font-semibold transition-colors whitespace-nowrap ${
-                      condition === 'seminovo'
-                        ? 'bg-[#D4AF37] text-black shadow-sm'
-                        : 'text-zinc-400 hover:text-white'
-                    }`}
-                  >
-                    Seminovo
-                  </button>
-                </div>
-              )}
             </div>
 
             {/* Modelo + Prévia visual + atalhos rápidos */}
@@ -754,26 +797,50 @@ export function DeviceFormSheet({
             </div>
           </div>
 
-          <div className="px-4 sm:px-5 py-3.5 pb-safe border-t border-[#26262E] bg-[#121216] flex items-center gap-3 shrink-0">
-            <button
-              type="button"
-              onClick={onClose}
-              className="flex-1 min-h-[48px] px-4 rounded-xl bg-[#1A1A20] hover:bg-[#24242C] text-zinc-200 font-semibold text-sm transition-colors"
-            >
-              Cancelar
-            </button>
-            <button
-              type="submit"
-              disabled={saving}
-              className="flex-[1.5] min-h-[48px] px-4 rounded-xl bg-[#D4AF37] hover:bg-[#E5C158] disabled:opacity-60 text-black font-semibold text-sm transition-colors"
-            >
-              {saving
-                ? 'Salvando...'
-                : editingDevice
-                  ? 'Salvar Alterações'
-                  : 'Adicionar ao Estoque'}
-            </button>
-          </div>
+          {confirmDiscard ? (
+            <div className="px-4 sm:px-5 py-3.5 pb-safe border-t border-amber-500/40 bg-[#1B160C] flex flex-wrap items-center justify-between gap-2 shrink-0">
+              <span className="text-xs font-medium text-amber-200">
+                Descartar alterações não salvas?
+              </span>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setConfirmDiscard(false)}
+                  className="min-h-[42px] px-3.5 rounded-xl bg-[#24242C] text-zinc-200 font-semibold text-xs"
+                >
+                  Continuar editando
+                </button>
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="min-h-[42px] px-3.5 rounded-xl bg-red-600 hover:bg-red-500 text-white font-semibold text-xs"
+                >
+                  Descartar
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="px-4 sm:px-5 py-3.5 pb-safe border-t border-[#26262E] bg-[#121216] flex items-center gap-3 shrink-0">
+              <button
+                type="button"
+                onClick={requestClose}
+                className="flex-1 min-h-[48px] px-4 rounded-xl bg-[#1A1A20] hover:bg-[#24242C] text-zinc-200 font-semibold text-sm transition-colors"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={saving}
+                className="flex-[1.5] min-h-[48px] px-4 rounded-xl bg-[#D4AF37] hover:bg-[#E5C158] disabled:opacity-60 text-black font-semibold text-sm transition-colors"
+              >
+                {saving
+                  ? 'Salvando...'
+                  : editingDevice
+                    ? 'Salvar Alterações'
+                    : 'Adicionar ao Estoque'}
+              </button>
+            </div>
+          )}
         </form>
       </div>
 

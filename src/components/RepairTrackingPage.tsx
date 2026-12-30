@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Camera,
   Check,
@@ -16,7 +16,7 @@ import {
   XCircle,
   ZoomIn,
 } from 'lucide-react';
-import { doc, getDoc } from 'firebase/firestore';
+import { doc, getDoc, onSnapshot } from 'firebase/firestore';
 import { db } from '../firebase';
 import type { RepairPhotoStage, RepairStatus, RepairTrackingPublic } from '../types';
 import {
@@ -125,97 +125,180 @@ export function RepairTrackingPage({ trackingToken }: RepairTrackingPageProps) {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [unavailable, setUnavailable] = useState(false);
+  const activeDocIdRef = useRef<string | null>(null);
+  const lastUpdatedKeyRef = useRef<string>('');
 
   const isTokenSyntaxValid = isValidTrackingTokenSyntax(trackingToken);
+
+  const getUpdatedKey = (d: RepairTrackingPublic): string => {
+    const raw = d.updatedAt as unknown as { seconds?: number; nanoseconds?: number } | string | undefined;
+    if (!raw) return `${d.status}-${d.timeline?.length || 0}`;
+    if (typeof raw === 'string') return `${raw}-${d.status}-${d.timeline?.length || 0}`;
+    if (typeof raw.seconds === 'number') {
+      return `${raw.seconds}.${raw.nanoseconds || 0}-${d.status}-${d.timeline?.length || 0}`;
+    }
+    return `${d.status}-${d.timeline?.length || 0}`;
+  };
+
+  const applyResolvedTracking = useCallback(
+    (docId: string, resolvedData: RepairTrackingPublic, forceReloadPhotos = false) => {
+      if (!isTrackingAccessAllowed(resolvedData)) {
+        activeDocIdRef.current = null;
+        lastUpdatedKeyRef.current = '';
+        setData(null);
+        setPhotos([]);
+        setUnavailable(true);
+        setLoading(false);
+        return;
+      }
+
+      activeDocIdRef.current = docId;
+      setData(resolvedData);
+      setUnavailable(false);
+      setLoading(false);
+      document.title = `${resolvedData.orderCode} · ${REPAIR_STATUS_LABELS[resolvedData.status]} — ${resolvedData.storeName}`;
+
+      const nextKey = getUpdatedKey(resolvedData);
+      if (forceReloadPhotos || nextKey !== lastUpdatedKeyRef.current) {
+        lastUpdatedKeyRef.current = nextKey;
+        void fetchPublicRepairPhotos(docId).then((loadedPhotos) => {
+          if (activeDocIdRef.current === docId) {
+            setPhotos(loadedPhotos);
+          }
+        });
+      }
+    },
+    []
+  );
+
+  const markUnavailable = useCallback(() => {
+    activeDocIdRef.current = null;
+    lastUpdatedKeyRef.current = '';
+    setData(null);
+    setPhotos([]);
+    setUnavailable(true);
+    setLoading(false);
+  }, []);
 
   const loadTracking = useCallback(
     async (isManualRefresh = false) => {
       if (!isTokenSyntaxValid) {
-        setLoading(false);
-        setUnavailable(true);
+        markUnavailable();
         return;
       }
 
       if (isManualRefresh) {
         setRefreshing(true);
-      } else {
-        setLoading(true);
       }
-      setUnavailable(false);
 
       try {
-        // 1. Primary v2 lookup: SHA-256 hash of raw token
-        const tokenHash = await hashTrackingToken(trackingToken);
-        let resolvedDocId: string | null = null;
-        let resolvedData: RepairTrackingPublic | null = null;
-
-        try {
-          const hashedSnap = await getDoc(doc(db, 'repairTracking', tokenHash));
-          if (hashedSnap.exists()) {
-            resolvedDocId = tokenHash;
-            resolvedData = hashedSnap.data() as RepairTrackingPublic;
+        const docIdToRead = activeDocIdRef.current;
+        if (docIdToRead) {
+          const snap = await getDoc(doc(db, 'repairTracking', docIdToRead));
+          if (snap.exists()) {
+            applyResolvedTracking(docIdToRead, snap.data() as RepairTrackingPublic, true);
+          } else {
+            markUnavailable();
           }
-        } catch (err) {
-          const code = (err as { code?: string })?.code;
-          if (code === 'permission-denied') {
-            // Revoked or expired v2 document — stop immediately without fallback
-            setData(null);
-            setPhotos([]);
-            setUnavailable(true);
-            return;
-          }
-          throw err;
-        }
-
-        // 2. Transitional legacy v1 fallback (existing links sent prior to hashing)
-        if (!resolvedData) {
-          try {
-            const legacySnap = await getDoc(doc(db, 'repairTracking', trackingToken));
-            if (legacySnap.exists()) {
-              resolvedDocId = trackingToken;
-              resolvedData = legacySnap.data() as RepairTrackingPublic;
-            }
-          } catch (err) {
-            const code = (err as { code?: string })?.code;
-            if (code === 'permission-denied') {
-              setData(null);
-              setPhotos([]);
-              setUnavailable(true);
-              return;
-            }
-            throw err;
-          }
-        }
-
-        if (!resolvedData || !resolvedDocId || !isTrackingAccessAllowed(resolvedData)) {
-          setData(null);
-          setPhotos([]);
-          setUnavailable(true);
           return;
         }
 
-        setData(resolvedData);
-        setUnavailable(false);
-        document.title = `${resolvedData.orderCode} · ${REPAIR_STATUS_LABELS[resolvedData.status]} — ${resolvedData.storeName}`;
-
-        const loadedPhotos = await fetchPublicRepairPhotos(resolvedDocId);
-        setPhotos(loadedPhotos);
+        const tokenHash = await hashTrackingToken(trackingToken);
+        const hashedSnap = await getDoc(doc(db, 'repairTracking', tokenHash));
+        if (hashedSnap.exists()) {
+          applyResolvedTracking(tokenHash, hashedSnap.data() as RepairTrackingPublic, true);
+          return;
+        }
+        const legacySnap = await getDoc(doc(db, 'repairTracking', trackingToken));
+        if (legacySnap.exists()) {
+          applyResolvedTracking(trackingToken, legacySnap.data() as RepairTrackingPublic, true);
+          return;
+        }
+        markUnavailable();
       } catch {
-        setData(null);
-        setPhotos([]);
-        setUnavailable(true);
+        markUnavailable();
       } finally {
-        setLoading(false);
         setRefreshing(false);
       }
     },
-    [trackingToken, isTokenSyntaxValid]
+    [trackingToken, isTokenSyntaxValid, applyResolvedTracking, markUnavailable]
   );
 
   useEffect(() => {
     document.title = 'Acompanhamento de Reparo — Lucca Cell';
-    void loadTracking(false);
-  }, [loadTracking]);
+    if (!isTokenSyntaxValid) {
+      markUnavailable();
+      return;
+    }
+
+    let cancelled = false;
+    let unsubPrimary: (() => void) | null = null;
+    let unsubLegacy: (() => void) | null = null;
+    setLoading(true);
+    setUnavailable(false);
+    lastUpdatedKeyRef.current = '';
+
+    const startSubscription = async () => {
+      try {
+        const tokenHash = await hashTrackingToken(trackingToken);
+        if (cancelled) return;
+
+        const attachLegacy = () => {
+          if (cancelled || unsubLegacy) return;
+          unsubLegacy = onSnapshot(
+            doc(db, 'repairTracking', trackingToken),
+            (legacySnap) => {
+              if (cancelled) return;
+              if (!legacySnap.exists()) {
+                markUnavailable();
+                return;
+              }
+              applyResolvedTracking(trackingToken, legacySnap.data() as RepairTrackingPublic);
+            },
+            () => {
+              if (!cancelled) markUnavailable();
+            }
+          );
+        };
+
+        unsubPrimary = onSnapshot(
+          doc(db, 'repairTracking', tokenHash),
+          (hashedSnap) => {
+            if (cancelled) return;
+            if (hashedSnap.exists()) {
+              if (unsubLegacy) {
+                unsubLegacy();
+                unsubLegacy = null;
+              }
+              applyResolvedTracking(tokenHash, hashedSnap.data() as RepairTrackingPublic);
+            } else {
+              attachLegacy();
+            }
+          },
+          (err) => {
+            if (cancelled) return;
+            const code = (err as { code?: string })?.code;
+            if (code === 'permission-denied') {
+              // Revoked or expired v2 document — stop immediately without fallback
+              markUnavailable();
+              return;
+            }
+            attachLegacy();
+          }
+        );
+      } catch {
+        if (!cancelled) markUnavailable();
+      }
+    };
+
+    void startSubscription();
+
+    return () => {
+      cancelled = true;
+      if (unsubPrimary) unsubPrimary();
+      if (unsubLegacy) unsubLegacy();
+    };
+  }, [trackingToken, isTokenSyntaxValid, applyResolvedTracking, markUnavailable]);
 
   if (loading) {
     return (
@@ -755,7 +838,7 @@ export function RepairTrackingPage({ trackingToken }: RepairTrackingPageProps) {
 
       <footer className="py-6 px-4 text-center">
         <p className="text-[11px] text-zinc-500">
-          Página exclusiva de acompanhamento • Somente leitura • Toque no ícone de atualizar para consultar novidades
+          Página exclusiva de acompanhamento • Somente leitura • Atualização automática ao vivo
         </p>
       </footer>
 

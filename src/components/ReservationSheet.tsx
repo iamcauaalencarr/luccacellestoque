@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { BookmarkCheck, Unlock, X } from 'lucide-react';
+import { BookmarkCheck, Pencil, Unlock, X } from 'lucide-react';
 import { SCHEMA_LIMITS, type DeviceItem } from '../types';
 import { useAuth } from '../contexts/AuthContext';
-import { releaseReservation, reserveDevice } from '../services/storeService';
+import { releaseReservation, reserveDevice, updateReservation } from '../services/storeService';
 import {
   formatBRL,
   formatDeviceModelName,
@@ -36,6 +36,7 @@ export function ReservationSheet({
   const [reservedColor, setReservedColor] = useState('');
   const [notes, setNotes] = useState('');
   const [saving, setSaving] = useState(false);
+  const [editing, setEditing] = useState(false);
 
   useEffect(() => {
     if (!device) return;
@@ -51,6 +52,7 @@ export function ReservationSheet({
       device.reservation?.reservedColor || colors[0]?.color || formatTitleName(device.color)
     );
     setNotes(device.reservation?.notes || '');
+    setEditing(false);
   }, [device]);
 
   useEffect(() => {
@@ -65,14 +67,15 @@ export function ReservationSheet({
   if (!device || !profile) return null;
 
   const isReserved = device.status === 'reservado';
-  const canRelease =
+  const canManage =
     profile.role === 'admin' || device.reservation?.reservedBy === profile.uid;
   const availableColors = getAvailableColorVariants(device);
   const showColorSelector =
     device.condition === 'lacrado' && availableColors.length > 1 && !isReserved;
   const activeColor = reservedColor || availableColors[0]?.color || formatTitleName(device.color);
+  const showForm = !isReserved || editing;
 
-  const handleReserve = async (e: React.FormEvent) => {
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     const formattedName = formatTitleName(customerName);
     if (formattedName.length < 2) {
@@ -93,32 +96,52 @@ export function ReservationSheet({
 
     setSaving(true);
     try {
-      await reserveDevice(
-        {
-          device,
-          customerName: formattedName,
-          customerPhone: customerPhone.trim(),
-          depositAmount: parsedDeposit,
-          reservedColor: activeColor,
-          notes: notes.trim(),
-        },
-        {
-          uid: profile.uid,
-          displayName: profile.displayName,
-          role: profile.role,
-        }
-      );
-      onSuccess(`${formatDeviceModelName(device.model)} reservado para ${formattedName}.`);
+      const actor = {
+        uid: profile.uid,
+        displayName: profile.displayName,
+        role: profile.role,
+      };
+      if (isReserved && editing) {
+        await updateReservation(
+          {
+            device,
+            customerName: formattedName,
+            customerPhone: customerPhone.trim(),
+            depositAmount: parsedDeposit,
+            reservedColor: activeColor,
+            notes: notes.trim(),
+          },
+          actor
+        );
+        onSuccess(`Reserva de ${formattedName} atualizada.`);
+      } else {
+        const result = await reserveDevice(
+          {
+            device,
+            customerName: formattedName,
+            customerPhone: customerPhone.trim(),
+            depositAmount: parsedDeposit,
+            reservedColor: activeColor,
+            notes: notes.trim(),
+          },
+          actor
+        );
+        onSuccess(
+          result.split
+            ? `1 unidade (${activeColor}) reservada para ${formattedName}! As demais seguem disponíveis.`
+            : `${formatDeviceModelName(device.model)} reservado para ${formattedName}.`
+        );
+      }
       onClose();
-    } catch {
-      onError('Não foi possível reservar este aparelho.');
+    } catch (err) {
+      onError(err instanceof Error ? err.message : 'Não foi possível salvar a reserva.');
     } finally {
       setSaving(false);
     }
   };
 
   const handleRelease = async () => {
-    if (!canRelease) return;
+    if (!canManage) return;
     setSaving(true);
     try {
       await releaseReservation(device, {
@@ -187,7 +210,7 @@ export function ReservationSheet({
             </div>
           </div>
 
-          {isReserved && device.reservation ? (
+          {isReserved && device.reservation && !showForm ? (
             <div className="space-y-3 bg-[#09090B] border border-[#26262E] rounded-2xl p-4 text-xs">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-zinc-400">Cliente</span>
@@ -229,7 +252,7 @@ export function ReservationSheet({
               )}
             </div>
           ) : (
-            <form id="reservation-form" onSubmit={handleReserve} className="space-y-3.5">
+            <form id="reservation-form" onSubmit={handleSave} className="space-y-3.5">
               {showColorSelector && (
                 <div className="space-y-1.5">
                   <span className="block text-xs font-medium text-zinc-400">Cor reservada</span>
@@ -333,36 +356,62 @@ export function ReservationSheet({
           )}
         </div>
 
-        <div className="px-4 sm:px-5 py-3.5 pb-safe border-t border-[#26262E] bg-[#121216] flex items-center gap-3 shrink-0">
-          <button
-            type="button"
-            onClick={onClose}
-            className="flex-1 min-h-[48px] px-4 rounded-xl bg-[#1A1A20] hover:bg-[#24242C] text-zinc-200 font-semibold text-sm transition-colors"
-          >
-            Fechar
-          </button>
-          {isReserved ? (
-            canRelease && (
+        <div className="px-4 sm:px-5 py-3.5 pb-safe border-t border-[#26262E] bg-[#121216] flex items-center gap-2.5 shrink-0">
+          {showForm ? (
+            <>
               <button
                 type="button"
-                disabled={saving}
-                onClick={handleRelease}
-                className="flex-[1.5] min-h-[48px] px-4 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-60 text-black font-semibold text-sm flex items-center justify-center gap-2 transition-colors"
+                onClick={() => (isReserved ? setEditing(false) : onClose())}
+                className="flex-1 min-h-[48px] px-4 rounded-xl bg-[#1A1A20] hover:bg-[#24242C] text-zinc-200 font-semibold text-sm transition-colors"
               >
-                <Unlock className="w-4 h-4" />
-                {saving ? 'Liberando...' : 'Liberar Reserva'}
+                {isReserved ? 'Voltar' : 'Fechar'}
               </button>
-            )
+              <button
+                type="submit"
+                form="reservation-form"
+                disabled={saving}
+                className="flex-[1.5] min-h-[48px] px-4 rounded-xl bg-[#D4AF37] hover:bg-[#E5C158] disabled:opacity-60 text-black font-semibold text-sm flex items-center justify-center gap-2 transition-colors"
+              >
+                <BookmarkCheck className="w-4 h-4" />
+                {saving
+                  ? 'Salvando...'
+                  : isReserved
+                    ? 'Salvar Reserva'
+                    : 'Confirmar Reserva'}
+              </button>
+            </>
           ) : (
-            <button
-              type="submit"
-              form="reservation-form"
-              disabled={saving}
-              className="flex-[1.5] min-h-[48px] px-4 rounded-xl bg-[#D4AF37] hover:bg-[#E5C158] disabled:opacity-60 text-black font-semibold text-sm flex items-center justify-center gap-2 transition-colors"
-            >
-              <BookmarkCheck className="w-4 h-4" />
-              {saving ? 'Reservando...' : 'Confirmar Reserva'}
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={onClose}
+                className="min-h-[48px] px-4 rounded-xl bg-[#1A1A20] hover:bg-[#24242C] text-zinc-200 font-semibold text-sm transition-colors"
+              >
+                Fechar
+              </button>
+              {canManage && (
+                <>
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={() => setEditing(true)}
+                    className="flex-1 min-h-[48px] px-3 rounded-xl bg-[#1A1A20] hover:bg-[#24242C] border border-[#26262E] text-white font-semibold text-xs sm:text-sm flex items-center justify-center gap-1.5 transition-colors"
+                  >
+                    <Pencil className="w-4 h-4 text-[#D4AF37]" />
+                    Editar
+                  </button>
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={handleRelease}
+                    className="flex-1 min-h-[48px] px-3 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-60 text-black font-semibold text-xs sm:text-sm flex items-center justify-center gap-1.5 transition-colors"
+                  >
+                    <Unlock className="w-4 h-4" />
+                    {saving ? 'Liberando...' : 'Liberar'}
+                  </button>
+                </>
+              )}
+            </>
           )}
         </div>
       </div>

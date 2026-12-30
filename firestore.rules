@@ -134,7 +134,7 @@ service cloud.firestore {
 
     function isValidDevice(data) {
       return data.keys().hasAll(['model', 'storageGb', 'batteryHealth', 'color', 'condition', 'price', 'status', 'createdBy', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['model', 'storageGb', 'batteryHealth', 'color', 'colorVariants', 'condition', 'price', 'status', 'imei', 'notes', 'tradeInFromSaleId', 'reservation', 'createdBy', 'createdAt', 'updatedAt', 'soldBy', 'soldByName', 'soldAt', 'saleId'])
+        && data.keys().hasOnly(['model', 'storageGb', 'batteryHealth', 'color', 'colorVariants', 'condition', 'price', 'status', 'imei', 'notes', 'tradeInFromSaleId', 'reservedFromDeviceId', 'lastReservedSplitId', 'reservation', 'createdBy', 'createdAt', 'updatedAt', 'soldBy', 'soldByName', 'soldAt', 'saleId'])
         && data.model is string && data.model.size() >= 2 && data.model.size() <= 80
         && data.storageGb is int && data.storageGb >= 16 && data.storageGb <= 4096
         && data.batteryHealth is int && data.batteryHealth >= 1 && data.batteryHealth <= 100
@@ -147,6 +147,8 @@ service cloud.firestore {
         && (!('imei' in data) || (data.imei is string && data.imei.size() <= 32))
         && (!('notes' in data) || (data.notes is string && data.notes.size() <= 200))
         && (!('tradeInFromSaleId' in data) || isValidId(data.tradeInFromSaleId))
+        && (!('reservedFromDeviceId' in data) || isValidId(data.reservedFromDeviceId))
+        && (!('lastReservedSplitId' in data) || isValidId(data.lastReservedSplitId))
         && (
           (data.status != 'reservado' && !('reservation' in data))
           || (data.status == 'reservado' && 'reservation' in data && isValidReservation(data.reservation))
@@ -187,12 +189,14 @@ service cloud.firestore {
     }
 
     function saleNetCashDue(data) {
-      return ('tradeIn' in data) ? (data.salePrice - data.tradeIn.tradeInValue) : data.salePrice;
+      return data.salePrice
+        - (('tradeIn' in data) ? data.tradeIn.tradeInValue : 0)
+        - (('depositApplied' in data) ? data.depositApplied : 0);
     }
 
     function isValidSale(data) {
       return data.keys().hasAll(['deviceId', 'model', 'storageGb', 'batteryHealth', 'color', 'condition', 'salePrice', 'paymentMethod', 'sellerId', 'sellerName', 'createdAt'])
-        && data.keys().hasOnly(['deviceId', 'model', 'storageGb', 'batteryHealth', 'color', 'condition', 'imei', 'salePrice', 'paymentMethod', 'paymentBreakdown', 'installments', 'cardFeePercent', 'warrantyDays', 'tradeIn', 'customerName', 'customerPhone', 'sellerId', 'sellerName', 'createdAt'])
+        && data.keys().hasOnly(['deviceId', 'model', 'storageGb', 'batteryHealth', 'color', 'condition', 'imei', 'salePrice', 'paymentMethod', 'paymentBreakdown', 'installments', 'cardFeePercent', 'debitFeePercent', 'cardFeeAmount', 'depositApplied', 'totalCharged', 'warrantyDays', 'tradeIn', 'customerName', 'customerPhone', 'sellerId', 'sellerName', 'createdAt'])
         && isValidId(data.deviceId)
         && data.model is string && data.model.size() >= 2 && data.model.size() <= 80
         && data.storageGb is int && data.storageGb >= 16 && data.storageGb <= 4096
@@ -203,12 +207,17 @@ service cloud.firestore {
         && (data.salePrice is int || data.salePrice is float) && data.salePrice > 0 && data.salePrice <= 500000
         && data.paymentMethod in ['pix', 'credito', 'debito', 'dinheiro', 'misto']
         && (!('tradeIn' in data) || isValidTradeInRecord(data.tradeIn, data.salePrice))
+        && (!('depositApplied' in data) || ((data.depositApplied is int || data.depositApplied is float) && data.depositApplied >= 0 && data.depositApplied <= data.salePrice))
+        && saleNetCashDue(data) >= -0.01
         && (
           (data.paymentMethod != 'misto' && !('paymentBreakdown' in data))
           || (data.paymentMethod == 'misto' && saleNetCashDue(data) > 0 && 'paymentBreakdown' in data && isValidPaymentBreakdown(data.paymentBreakdown, saleNetCashDue(data)))
         )
         && (!('installments' in data) || (data.installments is int && data.installments >= 1 && data.installments <= 12))
         && (!('cardFeePercent' in data) || ((data.cardFeePercent is int || data.cardFeePercent is float) && data.cardFeePercent >= 0 && data.cardFeePercent <= 45))
+        && (!('debitFeePercent' in data) || ((data.debitFeePercent is int || data.debitFeePercent is float) && data.debitFeePercent >= 0 && data.debitFeePercent <= 45))
+        && (!('cardFeeAmount' in data) || ((data.cardFeeAmount is int || data.cardFeeAmount is float) && data.cardFeeAmount >= 0 && data.cardFeeAmount <= 500000))
+        && (!('totalCharged' in data) || ((data.totalCharged is int || data.totalCharged is float) && data.totalCharged >= 0 && data.totalCharged <= 500000))
         && (!('warrantyDays' in data) || (data.warrantyDays is int && data.warrantyDays >= 0 && data.warrantyDays <= 1095))
         && (!('customerName' in data) || (data.customerName is string && data.customerName.size() <= 80))
         && (!('customerPhone' in data) || (data.customerPhone is string && data.customerPhone.size() <= 30))
@@ -252,7 +261,7 @@ service cloud.firestore {
     function isValidRepairTimeline(timeline) {
       return timeline is list
         && timeline.size() >= 1
-        && timeline.size() <= 10
+        && timeline.size() <= 20
         && isValidRepairTimelineEntry(timeline[0])
         && (timeline.size() < 2 || isValidRepairTimelineEntry(timeline[1]))
         && (timeline.size() < 3 || isValidRepairTimelineEntry(timeline[2]))
@@ -262,7 +271,17 @@ service cloud.firestore {
         && (timeline.size() < 7 || isValidRepairTimelineEntry(timeline[6]))
         && (timeline.size() < 8 || isValidRepairTimelineEntry(timeline[7]))
         && (timeline.size() < 9 || isValidRepairTimelineEntry(timeline[8]))
-        && (timeline.size() < 10 || isValidRepairTimelineEntry(timeline[9]));
+        && (timeline.size() < 10 || isValidRepairTimelineEntry(timeline[9]))
+        && (timeline.size() < 11 || isValidRepairTimelineEntry(timeline[10]))
+        && (timeline.size() < 12 || isValidRepairTimelineEntry(timeline[11]))
+        && (timeline.size() < 13 || isValidRepairTimelineEntry(timeline[12]))
+        && (timeline.size() < 14 || isValidRepairTimelineEntry(timeline[13]))
+        && (timeline.size() < 15 || isValidRepairTimelineEntry(timeline[14]))
+        && (timeline.size() < 16 || isValidRepairTimelineEntry(timeline[15]))
+        && (timeline.size() < 17 || isValidRepairTimelineEntry(timeline[16]))
+        && (timeline.size() < 18 || isValidRepairTimelineEntry(timeline[17]))
+        && (timeline.size() < 19 || isValidRepairTimelineEntry(timeline[18]))
+        && (timeline.size() < 20 || isValidRepairTimelineEntry(timeline[19]));
     }
 
     function isValidRepairChecklistState(val) {
@@ -666,7 +685,6 @@ service cloud.firestore {
       allow list: if isActiveStaff();
       allow create: if isValidId(deviceId)
         && isValidDevice(incoming())
-        && incoming().status == 'disponivel'
         && incoming().createdBy == request.auth.uid
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
@@ -675,13 +693,33 @@ service cloud.firestore {
         && !('soldAt' in incoming())
         && !('saleId' in incoming())
         && (
-          (isAdmin() && !('tradeInFromSaleId' in incoming()))
+          (isAdmin()
+            && incoming().status == 'disponivel'
+            && !('tradeInFromSaleId' in incoming())
+            && !('reservedFromDeviceId' in incoming()))
           || (
             isActiveStaff()
+            && incoming().status == 'disponivel'
             && incoming().condition == 'seminovo'
             && 'tradeInFromSaleId' in incoming()
+            && !('reservedFromDeviceId' in incoming())
             && existsAfter(/databases/$(database)/documents/sales/$(incoming().tradeInFromSaleId))
             && getAfter(/databases/$(database)/documents/sales/$(incoming().tradeInFromSaleId)).data.sellerId == request.auth.uid
+          )
+          || (
+            isActiveStaff()
+            && incoming().status == 'reservado'
+            && incoming().condition == 'lacrado'
+            && 'reservedFromDeviceId' in incoming()
+            && !('tradeInFromSaleId' in incoming())
+            && 'reservation' in incoming()
+            && incoming().reservation.reservedBy == request.auth.uid
+            && incoming().reservation.reservedAt == request.time
+            && exists(/databases/$(database)/documents/devices/$(incoming().reservedFromDeviceId))
+            && get(/databases/$(database)/documents/devices/$(incoming().reservedFromDeviceId)).data.status == 'disponivel'
+            && get(/databases/$(database)/documents/devices/$(incoming().reservedFromDeviceId)).data.condition == 'lacrado'
+            && getAfter(/databases/$(database)/documents/devices/$(incoming().reservedFromDeviceId)).data.status == 'disponivel'
+            && getAfter(/databases/$(database)/documents/devices/$(incoming().reservedFromDeviceId)).data.lastReservedSplitId == deviceId
           )
         );
       allow update: if isValidId(deviceId)
@@ -692,19 +730,41 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && existing().status != 'vendido'
         && (
-          // Action: Admin edits available device attributes before sale
+          // Action: Admin edits available or reserved device attributes before sale
           (isAdmin()
-            && existing().status == 'disponivel'
-            && incoming().status == 'disponivel'
+            && (existing().status == 'disponivel' || existing().status == 'reservado')
+            && incoming().status == existing().status
             && incoming().diff(existing()).affectedKeys().hasOnly(['model', 'storageGb', 'batteryHealth', 'color', 'colorVariants', 'condition', 'price', 'imei', 'notes', 'updatedAt']))
           ||
-          // Action: Active staff reserves an available device
+          // Action: Active staff reserves an available device (whole card)
           (existing().status == 'disponivel'
             && incoming().status == 'reservado'
             && 'reservation' in incoming()
             && incoming().reservation.reservedBy == request.auth.uid
             && incoming().reservation.reservedAt == request.time
             && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reservation', 'updatedAt']))
+          ||
+          // Action: Active staff atomically splits 1 unit off a multi-unit Lacrado device into a reserved doc
+          (existing().status == 'disponivel'
+            && existing().condition == 'lacrado'
+            && 'colorVariants' in existing()
+            && 'colorVariants' in incoming()
+            && incoming().status == 'disponivel'
+            && 'lastReservedSplitId' in incoming()
+            && existsAfter(/databases/$(database)/documents/devices/$(incoming().lastReservedSplitId))
+            && getAfter(/databases/$(database)/documents/devices/$(incoming().lastReservedSplitId)).data.reservedFromDeviceId == deviceId
+            && getAfter(/databases/$(database)/documents/devices/$(incoming().lastReservedSplitId)).data.status == 'reservado'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['color', 'colorVariants', 'lastReservedSplitId', 'updatedAt']))
+          ||
+          // Action: Reserver or Admin updates reservation details in-place
+          (existing().status == 'reservado'
+            && (isAdmin() || existing().reservation.reservedBy == request.auth.uid)
+            && incoming().status == 'reservado'
+            && 'reservation' in incoming()
+            && incoming().reservation.reservedBy == existing().reservation.reservedBy
+            && incoming().reservation.reservedByName == existing().reservation.reservedByName
+            && incoming().reservation.reservedAt == existing().reservation.reservedAt
+            && incoming().diff(existing()).affectedKeys().hasOnly(['reservation', 'updatedAt']))
           ||
           // Action: Reserver or Admin releases a reservation back to available
           (existing().status == 'reservado'

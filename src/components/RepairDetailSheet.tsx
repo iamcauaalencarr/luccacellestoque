@@ -42,6 +42,7 @@ import {
 } from '../utils/formatters';
 import { formatDateTimeBR, timestampToDate } from '../utils/repairWarrantyPdf';
 import { isTrackingExpired } from '../utils/trackingSecurity';
+import { getLocalRepairTrackingUrl } from '../utils/localRepairLinks';
 import type { OneTimeSharePayload } from './OneTimeLinkModal';
 import { RepairStatusBadge, REPAIR_STATUS_STYLES } from './RepairStatusBadge';
 import { RepairPhotosSection } from './RepairPhotosSection';
@@ -53,7 +54,8 @@ interface RepairDetailSheetProps {
   settings: StoreSettings;
   onClose: () => void;
   onEdit: (repair: RepairOrder) => void;
-  onLinkRotated?: (payload: OneTimeSharePayload) => void;
+  onLinkRotated?: (repairId: string, payload: OneTimeSharePayload) => void;
+  onDeleted?: (repairId: string) => void;
   onNotify: (type: 'success' | 'error' | 'info', text: string) => void;
 }
 
@@ -63,6 +65,7 @@ export function RepairDetailSheet({
   onClose,
   onEdit,
   onLinkRotated,
+  onDeleted,
   onNotify,
 }: RepairDetailSheetProps) {
   const { profile } = useAuth();
@@ -107,23 +110,30 @@ export function RepairDetailSheet({
   const isRevoked = repair.trackingRevoked === true;
   const isExpired = isTrackingExpired({ expiresAt: repair.trackingExpiresAt });
   const expiresDate = timestampToDate(repair.trackingExpiresAt);
-  const trackingUrl = repair.trackingToken ? buildRepairTrackingUrl(repair.trackingToken) : '';
-  const canShareLegacyUrl = isLegacyLink && !isRevoked && !isExpired && Boolean(trackingUrl);
+  const legacyTrackingUrl = repair.trackingToken
+    ? buildRepairTrackingUrl(repair.trackingToken)
+    : '';
+  const localTrackingUrl =
+    !isLegacyLink && !isRevoked && !isExpired ? getLocalRepairTrackingUrl(repair.id) : null;
+  const canShareLegacyUrl = isLegacyLink && !isRevoked && !isExpired && Boolean(legacyTrackingUrl);
+  const activeTrackingUrl = canShareLegacyUrl ? legacyTrackingUrl : localTrackingUrl || '';
+  const canShareUrl = Boolean(activeTrackingUrl);
   const whatsappMessage = buildRepairWhatsAppMessage(
     {
       ...repair,
       trackingToken: canShareLegacyUrl ? repair.trackingToken : undefined,
     },
     settings.storeName || 'Lucca Cell',
-    settings.storeAddress
+    settings.storeAddress,
+    localTrackingUrl || undefined
   );
   const whatsappUrl = buildWhatsAppUrl(repair.customerPhone, whatsappMessage);
   const displayedPrice = repair.finalPrice ?? repair.estimatedPrice;
 
   const handleCopyLink = async () => {
-    if (!canShareLegacyUrl) return;
+    if (!canShareUrl) return;
     try {
-      await navigator.clipboard.writeText(trackingUrl);
+      await navigator.clipboard.writeText(activeTrackingUrl);
       setCopied(true);
       onNotify('success', `Link da ${repair.orderCode} copiado!`);
       setTimeout(() => setCopied(false), 2000);
@@ -158,7 +168,7 @@ export function RepairDetailSheet({
         displayName: profile.displayName,
         role: profile.role,
       });
-      onLinkRotated?.({
+      onLinkRotated?.(repair.id, {
         orderCode: repair.orderCode,
         customerName: repair.customerName,
         customerPhone: repair.customerPhone,
@@ -236,6 +246,7 @@ export function RepairDetailSheet({
         displayName: profile.displayName,
         role: profile.role,
       });
+      onDeleted?.(repair.id);
       onNotify('success', `OS ${repair.orderCode} removida.`);
       onClose();
     } catch (error) {
@@ -330,7 +341,7 @@ export function RepairDetailSheet({
                 {canShareLegacyUrl ? (
                   <div className="flex items-center gap-2 rounded-xl bg-[#16161C] border border-[#26262E] px-3 py-2.5">
                     <span className="text-xs font-mono-tabular text-zinc-300 truncate flex-1 select-all">
-                      {trackingUrl}
+                      {legacyTrackingUrl}
                     </span>
                     <button
                       type="button"
@@ -366,14 +377,54 @@ export function RepairDetailSheet({
                   </p>
                 </div>
               </>
+            ) : localTrackingUrl ? (
+              <div className="space-y-2.5">
+                <div className="flex items-center gap-2 rounded-xl bg-[#16161C] border border-[#26262E] px-3 py-2.5">
+                  <span className="text-xs font-mono-tabular text-zinc-300 truncate flex-1 select-all">
+                    {localTrackingUrl}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleCopyLink}
+                    aria-label="Copiar link"
+                    className="shrink-0 min-h-[34px] px-3 rounded-lg bg-[#22222C] hover:bg-[#2C2C38] text-white text-xs font-medium flex items-center gap-1.5 transition-colors"
+                  >
+                    {copied ? (
+                      <>
+                        <Check className="w-3.5 h-3.5 text-emerald-400" />
+                        <span>Copiado</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3.5 h-3.5" />
+                        <span>Copiar</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+                <div className="rounded-xl bg-[#16161C] border border-[#26262E] px-3.5 py-2.5 space-y-0.5">
+                  <p className="text-[11px] text-zinc-300 leading-relaxed">
+                    <strong className="text-emerald-300">Salvo só neste aparelho</strong> — o link
+                    completo não fica gravado no banco de dados por segurança.
+                  </p>
+                  {expiresDate && (
+                    <p className="text-[11px] text-zinc-500 font-mono-tabular">
+                      Validade: {formatDateTimeBR(expiresDate)}
+                    </p>
+                  )}
+                </div>
+              </div>
             ) : (
               <div className="rounded-xl bg-[#16161C] border border-[#26262E] px-3.5 py-3 space-y-1">
                 <p className="text-xs text-zinc-200 font-medium">
-                  Token protegido por hash SHA-256 (exibição única)
+                  Token protegido por hash SHA-256 (salvo só no aparelho de origem)
                 </p>
                 <p className="text-[11px] text-zinc-400 leading-relaxed">
-                  Por segurança, o link completo não fica salvo no banco de dados. Se o cliente
-                  perder o endereço, gere um novo link abaixo (o anterior é desativado).
+                  {isRevoked
+                    ? 'Este link foi revogado. Gere um novo link abaixo se precisar liberar acesso novamente.'
+                    : isExpired
+                      ? 'Este link expirou. Gere um novo link abaixo para continuar o acompanhamento.'
+                      : 'Esta OS foi aberta em outro aparelho ou após limpeza do navegador. Para reenviar um link ao cliente, gere um novo abaixo (o anterior é desativado).'}
                 </p>
                 {expiresDate && (
                   <p className="text-[11px] text-zinc-500 font-mono-tabular pt-0.5">
@@ -399,7 +450,7 @@ export function RepairDetailSheet({
                   <span className="truncate">
                     {repair.status === 'pronto'
                       ? 'Avisar que ficou pronto'
-                      : canShareLegacyUrl
+                      : canShareUrl
                         ? 'Enviar no WhatsApp'
                         : 'Atualizar no WhatsApp'}
                   </span>
@@ -410,9 +461,9 @@ export function RepairDetailSheet({
                 </span>
               )}
 
-              {canShareLegacyUrl ? (
+              {canShareUrl ? (
                 <a
-                  href={trackingUrl}
+                  href={activeTrackingUrl}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="min-h-[44px] px-3 rounded-xl bg-[#1A1A20] hover:bg-[#25252E] border border-[#26262E] text-zinc-200 text-xs font-medium flex items-center justify-center gap-2 transition-colors"
@@ -478,7 +529,7 @@ export function RepairDetailSheet({
             )}
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              {canShareLegacyUrl && (
+              {canShareUrl && (
                 <button
                   type="button"
                   disabled={Boolean(managingLink)}
@@ -486,7 +537,15 @@ export function RepairDetailSheet({
                   className="min-h-[40px] px-3 rounded-xl bg-[#D4AF37]/15 hover:bg-[#D4AF37]/25 border border-[#D4AF37]/40 text-[#D4AF37] text-xs font-semibold flex items-center justify-center gap-2 transition-colors disabled:opacity-60"
                 >
                   <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${managingLink === 'rotate' ? 'animate-spin' : ''}`} />
-                  <span>{managingLink === 'rotate' ? 'Migrando...' : 'Migrar para link seguro'}</span>
+                  <span>
+                    {managingLink === 'rotate'
+                      ? canShareLegacyUrl
+                        ? 'Migrando...'
+                        : 'Gerando...'
+                      : canShareLegacyUrl
+                        ? 'Migrar para link seguro'
+                        : 'Gerar novo link'}
+                  </span>
                 </button>
               )}
 
@@ -496,7 +555,7 @@ export function RepairDetailSheet({
                   disabled={Boolean(managingLink)}
                   onClick={() => setConfirmLinkAction('revoke')}
                   className={`min-h-[40px] px-3 rounded-xl bg-red-500/10 hover:bg-red-500/20 border border-red-500/30 text-red-300 text-xs font-semibold flex items-center justify-center gap-2 transition-colors disabled:opacity-60 ${
-                    canShareLegacyUrl ? '' : 'sm:col-span-2'
+                    canShareUrl ? '' : 'sm:col-span-2'
                   }`}
                 >
                   <ShieldOff className="w-3.5 h-3.5 shrink-0" />
@@ -668,9 +727,20 @@ export function RepairDetailSheet({
           {/* History */}
           {timelineItems.length > 0 && (
             <div className="space-y-2.5">
-              <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
-                Histórico
-              </h3>
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
+                  Histórico
+                </h3>
+                <span className="text-[11px] text-zinc-500 font-mono-tabular">
+                  {timelineItems.length}/{SCHEMA_LIMITS.REPAIR_TIMELINE_MAX}
+                </span>
+              </div>
+              {timelineItems.length >= SCHEMA_LIMITS.REPAIR_TIMELINE_MAX && (
+                <p className="text-[11px] text-amber-300/90 leading-relaxed">
+                  Limite de {SCHEMA_LIMITS.REPAIR_TIMELINE_MAX} registros atingido — novas
+                  atualizações podem compactar os registros intermediários mais antigos.
+                </p>
+              )}
               <div className="space-y-2">
                 {timelineItems.map((entry, idx) => (
                   <div

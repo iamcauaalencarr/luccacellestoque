@@ -29,6 +29,50 @@ interface WarrantyReceiptSheetProps {
   onNotify: (type: 'success' | 'error' | 'info', text: string) => void;
 }
 
+function formatSalePaymentLabel(sale: SaleRecord): string {
+  const netDue = Math.max(
+    0,
+    Math.round(
+      (sale.salePrice - (sale.tradeIn?.tradeInValue || 0) - (sale.depositApplied || 0)) * 100
+    ) / 100
+  );
+  if (netDue <= 0) {
+    return 'Quitado com troca/sinal';
+  }
+  if (sale.paymentMethod === 'misto' && sale.paymentBreakdown) {
+    return `Misto (${formatPaymentBreakdown(sale.paymentBreakdown)})`;
+  }
+  if (sale.paymentMethod === 'credito' && sale.installments && sale.installments > 1) {
+    return `${PAYMENT_LABELS[sale.paymentMethod]} (${sale.installments}x)`;
+  }
+  return PAYMENT_LABELS[sale.paymentMethod];
+}
+
+function wrapCanvasText(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  maxWidth: number,
+  maxLines = 3
+): string[] {
+  const words = text.trim().split(/\s+/).filter(Boolean);
+  const lines: string[] = [];
+  let current = '';
+  for (const word of words) {
+    const candidate = current ? `${current} ${word}` : word;
+    if (ctx.measureText(candidate).width > maxWidth && current) {
+      lines.push(current);
+      current = word;
+      if (lines.length >= maxLines - 1) break;
+    } else {
+      current = candidate;
+    }
+  }
+  const usedWords = lines.join(' ').split(/\s+/).filter(Boolean).length;
+  const remaining = words.slice(usedWords).join(' ');
+  if (remaining) lines.push(remaining);
+  return lines.slice(0, maxLines);
+}
+
 function buildWarrantyText(sale: SaleRecord, settings: StoreSettings): string {
   const store = formatTitleName(settings.storeName || 'Lucca Cell');
   const model = formatDeviceModelName(sale.model);
@@ -39,12 +83,7 @@ function buildWarrantyText(sale: SaleRecord, settings: StoreSettings): string {
         ? settings.warrantyDaysLacrado
         : settings.warrantyDaysSeminovo)
   );
-  const paymentStr =
-    sale.paymentMethod === 'misto' && sale.paymentBreakdown
-      ? `Misto (${formatPaymentBreakdown(sale.paymentBreakdown)})`
-      : sale.installments && sale.installments > 1
-        ? `${PAYMENT_LABELS[sale.paymentMethod]} (${sale.installments}x)`
-        : PAYMENT_LABELS[sale.paymentMethod];
+  const paymentStr = formatSalePaymentLabel(sale);
 
   const termsText =
     settings.warrantyTerms?.trim() ||
@@ -61,9 +100,19 @@ function buildWarrantyText(sale: SaleRecord, settings: StoreSettings): string {
     `*Aparelho:* ${model} · ${formatStorage(sale.storageGb)}`,
     `*Cor:* ${formatTitleName(sale.color)} · *Condição:* ${sale.condition === 'lacrado' ? 'Lacrado' : `Seminovo (Bat. ${sale.batteryHealth}%)`}`,
     sale.imei ? `*IMEI / Serial:* ${sale.imei}` : null,
-    `*Valor Total:* ${formatBRL(sale.salePrice)}`,
+    `*Valor do Aparelho:* ${formatBRL(sale.salePrice)}`,
     sale.tradeIn
       ? `*Aparelho na Troca:* ${formatDeviceModelName(sale.tradeIn.model)} ${formatStorage(sale.tradeIn.storageGb)} (-${formatBRL(sale.tradeIn.tradeInValue)})`
+      : null,
+    sale.depositApplied && sale.depositApplied > 0
+      ? `*Sinal Abatido:* -${formatBRL(sale.depositApplied)}`
+      : null,
+    sale.cardFeeAmount && sale.cardFeeAmount > 0
+      ? `*Taxa do Cartão:* +${formatBRL(sale.cardFeeAmount)}`
+      : null,
+    sale.totalCharged !== undefined &&
+    (sale.tradeIn || (sale.depositApplied || 0) > 0 || (sale.cardFeeAmount || 0) > 0)
+      ? `*Total Pago Agora:* ${formatBRL(sale.totalCharged)}`
       : null,
     `*Pagamento:* ${paymentStr}`,
     `*Vendedor:* ${formatTitleName(sale.sellerName)}`,
@@ -140,35 +189,42 @@ function downloadWarrantyPng(sale: SaleRecord, settings: StoreSettings) {
       `${formatTitleName(sale.color)} · ${sale.condition === 'lacrado' ? 'Lacrado' : `Seminovo (${sale.batteryHealth}%)`}`,
     ],
     ['IMEI / Serial', sale.imei || 'Não registrado'],
-    ['Valor Total', formatBRL(sale.salePrice)],
-    [
-      'Pagamento',
-      sale.paymentMethod === 'misto' && sale.paymentBreakdown
-        ? `Misto (${formatPaymentBreakdown(sale.paymentBreakdown)})`
-        : sale.installments && sale.installments > 1
-          ? `${PAYMENT_LABELS[sale.paymentMethod]} ${sale.installments}x`
-          : PAYMENT_LABELS[sale.paymentMethod],
-    ],
-    ['Vendedor', formatTitleName(sale.sellerName)],
+    ['Valor do Aparelho', formatBRL(sale.salePrice)],
   ];
 
   if (sale.tradeIn) {
-    rows.splice(6, 0, [
+    rows.push([
       'Troca Recebida',
       `${formatDeviceModelName(sale.tradeIn.model)} (-${formatBRL(sale.tradeIn.tradeInValue)})`,
     ]);
   }
+  if (sale.depositApplied && sale.depositApplied > 0) {
+    rows.push(['Sinal Abatido', `-${formatBRL(sale.depositApplied)}`]);
+  }
+  if (sale.cardFeeAmount && sale.cardFeeAmount > 0) {
+    rows.push(['Taxa do Cartão', `+${formatBRL(sale.cardFeeAmount)}`]);
+  }
+  if (
+    sale.totalCharged !== undefined &&
+    (sale.tradeIn || (sale.depositApplied || 0) > 0 || (sale.cardFeeAmount || 0) > 0)
+  ) {
+    rows.push(['Total Pago Agora', formatBRL(sale.totalCharged)]);
+  }
 
-  let y = 278;
+  rows.push(['Pagamento', formatSalePaymentLabel(sale)]);
+  rows.push(['Vendedor', formatTitleName(sale.sellerName)]);
+
+  const rowStep = rows.length > 9 ? 58 : rows.length > 8 ? 66 : 74;
+  let y = 266;
   for (const [label, value] of rows) {
     ctx.fillStyle = '#A1A1AA';
-    ctx.font = '22px sans-serif';
+    ctx.font = '20px sans-serif';
     ctx.fillText(label, 88, y, width - 176);
 
     ctx.fillStyle = '#FFFFFF';
-    ctx.font = 'bold 24px sans-serif';
-    ctx.fillText(value.slice(0, 64), 88, y + 32, width - 176);
-    y += 78;
+    ctx.font = 'bold 22px sans-serif';
+    ctx.fillText(value.slice(0, 68), 88, y + 28, width - 176);
+    y += rowStep;
   }
 
   // Warranty Box
@@ -176,35 +232,30 @@ function downloadWarrantyPng(sale: SaleRecord, settings: StoreSettings) {
   ctx.strokeStyle = '#D4AF37';
   ctx.lineWidth = 2;
   ctx.beginPath();
-  ctx.roundRect(88, height - 245, width - 176, 155, 18);
+  ctx.roundRect(88, height - 235, width - 176, 155, 18);
   ctx.fill();
   ctx.stroke();
 
   ctx.fillStyle = '#D4AF37';
-  ctx.font = 'bold 26px sans-serif';
+  ctx.font = 'bold 25px sans-serif';
   ctx.fillText(
     warranty.days > 0
       ? `GARANTIA DE ${warranty.days} DIAS · VÁLIDA ATÉ ${warranty.formattedEnd}`
       : 'SEM GARANTIA ADICIONAL REGISTRADA',
     118,
-    height - 192,
+    height - 186,
     width - 236
   );
 
   ctx.fillStyle = '#D4D4D8';
-  ctx.font = '19px sans-serif';
-  ctx.fillText(
-    'Cobertura válida mediante este comprovante para defeitos de funcionamento.',
-    118,
-    height - 146,
-    width - 236
-  );
-  ctx.fillText(
-    'Não cobre danos físicos, quedas, líquidos ou intervenção de terceiros.',
-    118,
-    height - 116,
-    width - 236
-  );
+  ctx.font = '18px sans-serif';
+  const termsText =
+    settings.warrantyTerms?.trim() ||
+    'Cobertura válida mediante este comprovante para defeitos de funcionamento. Não cobre danos físicos, quedas, líquidos ou intervenção de terceiros.';
+  const wrappedTerms = wrapCanvasText(ctx, termsText, width - 236, 3);
+  wrappedTerms.forEach((line, idx) => {
+    ctx.fillText(line, 118, height - 144 + idx * 26, width - 236);
+  });
 
   const safeModel = sale.model
     .toLowerCase()
@@ -360,14 +411,37 @@ export function WarrantyReceiptSheet({
                     </span>
                   </div>
                 )}
+                {sale.depositApplied !== undefined && sale.depositApplied > 0 && (
+                  <div className="flex items-baseline justify-between gap-2">
+                    <span className="text-zinc-400">Sinal abatido</span>
+                    <span className="text-emerald-400 font-mono-tabular text-right">
+                      -{formatBRL(sale.depositApplied)}
+                    </span>
+                  </div>
+                )}
+                {sale.cardFeeAmount !== undefined && sale.cardFeeAmount > 0 && (
+                  <div className="flex items-baseline justify-between gap-2">
+                    <span className="text-zinc-400">Taxa do cartão</span>
+                    <span className="text-zinc-200 font-mono-tabular text-right">
+                      +{formatBRL(sale.cardFeeAmount)}
+                    </span>
+                  </div>
+                )}
+                {sale.totalCharged !== undefined &&
+                  (sale.tradeIn ||
+                    (sale.depositApplied || 0) > 0 ||
+                    (sale.cardFeeAmount || 0) > 0) && (
+                    <div className="flex items-baseline justify-between gap-2 pt-1.5 border-t border-[#1D1D24]">
+                      <span className="text-zinc-200 font-medium">Total pago agora</span>
+                      <span className="text-white font-mono-tabular font-bold">
+                        {formatBRL(sale.totalCharged)}
+                      </span>
+                    </div>
+                  )}
                 <div className="flex items-baseline justify-between gap-2">
                   <span className="text-zinc-400">Pagamento</span>
                   <span className="text-zinc-200 text-right">
-                    {sale.paymentMethod === 'misto' && sale.paymentBreakdown
-                      ? `Misto (${formatPaymentBreakdown(sale.paymentBreakdown)})`
-                      : sale.installments && sale.installments > 1
-                        ? `${PAYMENT_LABELS[sale.paymentMethod]} ${sale.installments}x`
-                        : PAYMENT_LABELS[sale.paymentMethod]}
+                    {formatSalePaymentLabel(sale)}
                   </span>
                 </div>
                 <div className="flex items-baseline justify-between gap-2">
@@ -481,6 +555,17 @@ export function WarrantyReceiptSheet({
           {sale.tradeIn && (
             <p><strong>Troca:</strong> {formatDeviceModelName(sale.tradeIn.model)} (-{formatBRL(sale.tradeIn.tradeInValue)})</p>
           )}
+          {sale.depositApplied !== undefined && sale.depositApplied > 0 && (
+            <p><strong>Sinal abatido:</strong> -{formatBRL(sale.depositApplied)}</p>
+          )}
+          {sale.cardFeeAmount !== undefined && sale.cardFeeAmount > 0 && (
+            <p><strong>Taxa do cartão:</strong> +{formatBRL(sale.cardFeeAmount)}</p>
+          )}
+          {sale.totalCharged !== undefined &&
+            (sale.tradeIn || (sale.depositApplied || 0) > 0 || (sale.cardFeeAmount || 0) > 0) && (
+              <p><strong>Total pago agora:</strong> {formatBRL(sale.totalCharged)}</p>
+            )}
+          <p><strong>Pagamento:</strong> {formatSalePaymentLabel(sale)}</p>
           <p><strong>Vendedor:</strong> {formatTitleName(sale.sellerName)}</p>
         </div>
         <div className="mt-4 pt-3 border-t border-black text-xs">

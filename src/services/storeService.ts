@@ -40,6 +40,7 @@ import {
   formatPhoneBR,
   formatStorage,
   formatTitleName,
+  getDeviceTotalStock,
   PAYMENT_LABELS,
 } from '../utils/formatters';
 
@@ -287,7 +288,7 @@ export interface ReserveDeviceInput {
 export async function reserveDevice(
   input: ReserveDeviceInput,
   actor: ActorContext
-): Promise<void> {
+): Promise<{ split: boolean; reservedDeviceId: string }> {
   const customerName = clampString(
     formatTitleName(input.customerName),
     SCHEMA_LIMITS.CUSTOMER_MAX
@@ -302,15 +303,97 @@ export async function reserveDevice(
     input.depositAmount !== undefined && input.depositAmount > 0
       ? roundCents(input.depositAmount)
       : undefined;
-  const reservedColor = input.reservedColor
+  const requestedColor = input.reservedColor
     ? clampString(formatTitleName(input.reservedColor), SCHEMA_LIMITS.COLOR_MAX)
     : '';
   const notes = input.notes ? clampString(input.notes, SCHEMA_LIMITS.NOTES_MAX) : '';
   const actorName = clampString(formatTitleName(actor.displayName), SCHEMA_LIMITS.DISPLAY_NAME_MAX);
 
+  const totalStock = getDeviceTotalStock(input.device);
+  const canSplit =
+    input.device.condition === 'lacrado' &&
+    Array.isArray(input.device.colorVariants) &&
+    input.device.colorVariants.length > 0 &&
+    totalStock > 1;
+
   const deviceRef = doc(db, 'devices', input.device.id);
   const auditRef = doc(collection(db, 'auditLogs'));
   const batch = writeBatch(db);
+
+  if (canSplit && input.device.colorVariants) {
+    const cleanVariants = normalizeColorVariants(input.device.colorVariants);
+    let targetIndex = requestedColor
+      ? cleanVariants.findIndex(
+          (v) =>
+            v.color.toLocaleLowerCase('pt-BR') === requestedColor.toLocaleLowerCase('pt-BR') &&
+            v.quantity > 0
+        )
+      : cleanVariants.findIndex((v) => v.quantity > 0);
+    if (targetIndex === -1) {
+      targetIndex = cleanVariants.findIndex((v) => v.quantity > 0);
+    }
+    if (targetIndex === -1) {
+      throw new Error('Não há unidades disponíveis para reservar nesta cor.');
+    }
+
+    const pickedColor = cleanVariants[targetIndex].color;
+    const nextVariants = cleanVariants.map((v, idx) =>
+      idx === targetIndex ? { ...v, quantity: Math.max(0, v.quantity - 1) } : v
+    );
+    const nextPrimaryColor = nextVariants.find((v) => v.quantity > 0)?.color || nextVariants[0].color;
+    const splitRef = doc(collection(db, 'devices'));
+
+    batch.update(deviceRef, {
+      color: nextPrimaryColor,
+      colorVariants: nextVariants,
+      lastReservedSplitId: splitRef.id,
+      updatedAt: serverTimestamp(),
+    });
+
+    batch.set(splitRef, {
+      model: clampString(formatDeviceModelName(input.device.model), SCHEMA_LIMITS.MODEL_MAX),
+      storageGb: input.device.storageGb,
+      batteryHealth: 100,
+      color: pickedColor,
+      colorVariants: [{ color: pickedColor, quantity: 1 }],
+      condition: 'lacrado',
+      price: input.device.price,
+      status: 'reservado',
+      ...(input.device.notes ? { notes: clampString(input.device.notes, SCHEMA_LIMITS.NOTES_MAX) } : {}),
+      reservedFromDeviceId: input.device.id,
+      reservation: {
+        customerName,
+        ...(customerPhone ? { customerPhone } : {}),
+        ...(depositAmount !== undefined ? { depositAmount } : {}),
+        reservedColor: pickedColor,
+        ...(notes ? { notes } : {}),
+        reservedBy: actor.uid,
+        reservedByName: actorName,
+        reservedAt: serverTimestamp(),
+      },
+      createdBy: actor.uid,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+
+    const depositText = depositAmount ? ` · Sinal ${formatBRL(depositAmount)}` : '';
+    batch.set(
+      auditRef,
+      buildAuditPayload(
+        actor,
+        'RESERVE_DEVICE',
+        splitRef.id,
+        `Reservou 1x ${formatDeviceModelName(input.device.model)} ${formatStorage(input.device.storageGb)} (${pickedColor}) para ${customerName}${depositText}`
+      )
+    );
+
+    try {
+      await batch.commit();
+      return { split: true, reservedDeviceId: splitRef.id };
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, `devices/${splitRef.id}`);
+    }
+  }
 
   batch.update(deviceRef, {
     status: 'reservado',
@@ -318,7 +401,7 @@ export async function reserveDevice(
       customerName,
       ...(customerPhone ? { customerPhone } : {}),
       ...(depositAmount !== undefined ? { depositAmount } : {}),
-      ...(reservedColor ? { reservedColor } : {}),
+      ...(requestedColor ? { reservedColor: requestedColor } : {}),
       ...(notes ? { notes } : {}),
       reservedBy: actor.uid,
       reservedByName: actorName,
@@ -335,6 +418,70 @@ export async function reserveDevice(
       'RESERVE_DEVICE',
       input.device.id,
       `Reservou ${formatDeviceModelName(input.device.model)} ${formatStorage(input.device.storageGb)} para ${customerName}${depositText}`
+    )
+  );
+
+  try {
+    await batch.commit();
+    return { split: false, reservedDeviceId: input.device.id };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `devices/${input.device.id}`);
+  }
+}
+
+export async function updateReservation(
+  input: ReserveDeviceInput,
+  actor: ActorContext
+): Promise<void> {
+  const existingRes = input.device.reservation;
+  if (!existingRes || input.device.status !== 'reservado') {
+    throw new Error('Este aparelho não está com reserva ativa.');
+  }
+  const customerName = clampString(
+    formatTitleName(input.customerName),
+    SCHEMA_LIMITS.CUSTOMER_MAX
+  );
+  if (customerName.length < 2) {
+    throw new Error('Informe o nome do cliente para atualizar a reserva.');
+  }
+  const customerPhone = input.customerPhone
+    ? clampString(formatPhoneBR(input.customerPhone), SCHEMA_LIMITS.PHONE_MAX)
+    : '';
+  const depositAmount =
+    input.depositAmount !== undefined && input.depositAmount > 0
+      ? roundCents(input.depositAmount)
+      : undefined;
+  const reservedColor = input.reservedColor
+    ? clampString(formatTitleName(input.reservedColor), SCHEMA_LIMITS.COLOR_MAX)
+    : '';
+  const notes = input.notes ? clampString(input.notes, SCHEMA_LIMITS.NOTES_MAX) : '';
+
+  const deviceRef = doc(db, 'devices', input.device.id);
+  const auditRef = doc(collection(db, 'auditLogs'));
+  const batch = writeBatch(db);
+
+  batch.update(deviceRef, {
+    reservation: {
+      customerName,
+      ...(customerPhone ? { customerPhone } : {}),
+      ...(depositAmount !== undefined ? { depositAmount } : {}),
+      ...(reservedColor ? { reservedColor } : {}),
+      ...(notes ? { notes } : {}),
+      reservedBy: existingRes.reservedBy,
+      reservedByName: existingRes.reservedByName,
+      reservedAt: existingRes.reservedAt,
+    },
+    updatedAt: serverTimestamp(),
+  });
+
+  const depositText = depositAmount ? ` · Sinal ${formatBRL(depositAmount)}` : '';
+  batch.set(
+    auditRef,
+    buildAuditPayload(
+      actor,
+      'RESERVE_DEVICE',
+      input.device.id,
+      `Atualizou reserva de ${formatDeviceModelName(input.device.model)} ${formatStorage(input.device.storageGb)} para ${customerName}${depositText}`
     )
   );
 
@@ -394,10 +541,14 @@ export interface RegisterSaleInput {
   selectedColor?: string;
   imei?: string;
   salePrice: number;
+  depositApplied?: number;
   paymentMethod: PaymentMethod;
   paymentBreakdown?: PaymentBreakdown;
   installments?: number;
   cardFeePercent?: number;
+  debitFeePercent?: number;
+  cardFeeAmount?: number;
+  totalCharged?: number;
   warrantyDays?: number;
   tradeIn?: TradeInInput;
   customerName?: string;
@@ -503,12 +654,27 @@ export async function registerSale(
     };
   }
 
-  const netCashDue = normalizedTradeIn
-    ? roundCents(salePrice - normalizedTradeIn.tradeInValue)
+  const maxDeposit = normalizedTradeIn
+    ? roundCents(Math.max(0, salePrice - normalizedTradeIn.tradeInValue))
     : salePrice;
+  const rawDeposit = input.depositApplied !== undefined ? roundCents(input.depositApplied) : 0;
+  if (rawDeposit > maxDeposit + 0.01) {
+    throw new Error('O sinal abatido não pode ultrapassar o saldo restante da venda.');
+  }
+  const depositApplied = rawDeposit > 0 ? Math.min(rawDeposit, maxDeposit) : undefined;
+
+  const netCashDue = roundCents(
+    Math.max(
+      0,
+      salePrice - (normalizedTradeIn?.tradeInValue || 0) - (depositApplied || 0)
+    )
+  );
 
   let normalizedBreakdown: PaymentBreakdown | undefined;
   if (input.paymentMethod === 'misto') {
+    if (netCashDue <= 0) {
+      throw new Error('O saldo já está quitado por troca/sinal. Use outra opção de fechamento.');
+    }
     const raw = input.paymentBreakdown;
     if (!raw) {
       throw new Error('Informe os valores de cada forma de pagamento.');
@@ -535,13 +701,18 @@ export async function registerSale(
       throw new Error('Selecione ao menos duas formas de pagamento no modo misto.');
     }
     if (Math.abs(sum - netCashDue) > 0.02) {
-      throw new Error('A soma dos pagamentos deve ser igual ao valor líquido da venda.');
+      throw new Error('A soma dos pagamentos deve ser igual ao saldo líquido a pagar.');
     }
   }
 
   const includesCredito =
-    input.paymentMethod === 'credito' ||
-    (input.paymentMethod === 'misto' && (normalizedBreakdown?.credito || 0) > 0);
+    netCashDue > 0 &&
+    (input.paymentMethod === 'credito' ||
+      (input.paymentMethod === 'misto' && (normalizedBreakdown?.credito || 0) > 0));
+  const includesDebito =
+    netCashDue > 0 &&
+    (input.paymentMethod === 'debito' ||
+      (input.paymentMethod === 'misto' && (normalizedBreakdown?.debito || 0) > 0));
   const installments =
     includesCredito && input.installments
       ? Math.max(1, Math.min(12, Math.round(input.installments)))
@@ -550,6 +721,20 @@ export async function registerSale(
     includesCredito && input.cardFeePercent !== undefined
       ? Math.round(Math.max(0, Math.min(SCHEMA_LIMITS.RATE_MAX, input.cardFeePercent)) * 100) / 100
       : undefined;
+  const debitFeePercent =
+    includesDebito && input.debitFeePercent !== undefined
+      ? Math.round(Math.max(0, Math.min(SCHEMA_LIMITS.RATE_MAX, input.debitFeePercent)) * 100) / 100
+      : undefined;
+  const cardFeeAmount =
+    (includesCredito || includesDebito) &&
+    input.cardFeeAmount !== undefined &&
+    input.cardFeeAmount > 0
+      ? roundCents(input.cardFeeAmount)
+      : undefined;
+  const totalCharged =
+    input.totalCharged !== undefined
+      ? roundCents(input.totalCharged)
+      : roundCents(netCashDue + (cardFeeAmount || 0));
   const warrantyDays =
     input.warrantyDays !== undefined
       ? Math.max(0, Math.min(SCHEMA_LIMITS.WARRANTY_DAYS_MAX, Math.round(input.warrantyDays)))
@@ -624,6 +809,10 @@ export async function registerSale(
     ...(normalizedBreakdown ? { paymentBreakdown: normalizedBreakdown } : {}),
     ...(installments !== undefined ? { installments } : {}),
     ...(cardFeePercent !== undefined ? { cardFeePercent } : {}),
+    ...(debitFeePercent !== undefined ? { debitFeePercent } : {}),
+    ...(cardFeeAmount !== undefined ? { cardFeeAmount } : {}),
+    ...(depositApplied !== undefined ? { depositApplied } : {}),
+    totalCharged,
     warrantyDays,
     ...(normalizedTradeIn ? { tradeIn: normalizedTradeIn } : {}),
     ...(customerName ? { customerName } : {}),
@@ -636,13 +825,18 @@ export async function registerSale(
   batch.set(saleRef, salePayload);
 
   const paymentAuditText =
-    input.paymentMethod === 'misto' && normalizedBreakdown
-      ? `Misto (${formatPaymentBreakdown(normalizedBreakdown)})`
-      : installments && installments > 1
-        ? `${PAYMENT_LABELS[input.paymentMethod]} ${installments}x`
-        : PAYMENT_LABELS[input.paymentMethod];
+    netCashDue <= 0
+      ? 'Quitado com troca/sinal'
+      : input.paymentMethod === 'misto' && normalizedBreakdown
+        ? `Misto (${formatPaymentBreakdown(normalizedBreakdown)})`
+        : installments && installments > 1
+          ? `${PAYMENT_LABELS[input.paymentMethod]} ${installments}x`
+          : PAYMENT_LABELS[input.paymentMethod];
   const tradeInAuditText = normalizedTradeIn
     ? ` · Troca: ${normalizedTradeIn.model} (-${formatBRL(normalizedTradeIn.tradeInValue)})`
+    : '';
+  const depositAuditText = depositApplied
+    ? ` · Sinal abatido: -${formatBRL(depositApplied)}`
     : '';
 
   batch.set(
@@ -650,8 +844,8 @@ export async function registerSale(
     buildAuditPayload(
       actor,
       'REGISTER_SALE',
-      device.id,
-      `Vendeu ${normalizedModel} ${formatStorage(device.storageGb)} · ${soldColor} (${device.condition === 'lacrado' ? 'Lacrado' : 'Seminovo'}) por ${formatBRL(salePrice)} via ${paymentAuditText}${tradeInAuditText}`
+      saleRef.id,
+      `Vendeu ${normalizedModel} ${formatStorage(device.storageGb)} · ${soldColor} (${device.condition === 'lacrado' ? 'Lacrado' : 'Seminovo'}) por ${formatBRL(salePrice)} via ${paymentAuditText}${tradeInAuditText}${depositAuditText}`
     )
   );
 
@@ -671,6 +865,10 @@ export async function registerSale(
       ...(normalizedBreakdown ? { paymentBreakdown: normalizedBreakdown } : {}),
       ...(installments !== undefined ? { installments } : {}),
       ...(cardFeePercent !== undefined ? { cardFeePercent } : {}),
+      ...(debitFeePercent !== undefined ? { debitFeePercent } : {}),
+      ...(cardFeeAmount !== undefined ? { cardFeeAmount } : {}),
+      ...(depositApplied !== undefined ? { depositApplied } : {}),
+      totalCharged,
       warrantyDays,
       ...(normalizedTradeIn ? { tradeIn: normalizedTradeIn } : {}),
       ...(customerName ? { customerName } : {}),
@@ -1019,9 +1217,9 @@ export async function saveStoreSettings(
     debitFeePercent,
     passCardFeeToCustomer: Boolean(input.passCardFeeToCustomer),
     cardFeeCalculationMode:
-      input.cardFeeCalculationMode === 'infinitepay_repasse'
-        ? 'infinitepay_repasse'
-        : 'simple_markup',
+      input.cardFeeCalculationMode === 'simple_markup'
+        ? 'simple_markup'
+        : 'infinitepay_repasse',
     installmentRates,
     defaultLabelPresetId: input.defaultLabelPresetId,
     defaultLabelStyleId: input.defaultLabelStyleId,

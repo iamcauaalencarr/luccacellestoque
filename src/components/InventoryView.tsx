@@ -9,6 +9,7 @@ import {
   ChevronUp,
   Copy,
   CopyPlus,
+  Image as ImageIcon,
   ListChecks,
   MoreHorizontal,
   Pencil,
@@ -41,11 +42,12 @@ import {
   getDeviceTotalStock,
   isAppleModel,
 } from '../utils/formatters';
-import { deleteDevice } from '../services/storeService';
+import { deleteDevice, updateDevice } from '../services/storeService';
 import { useAuth } from '../contexts/AuthContext';
 import { DeviceThumbnail } from './DeviceThumbnail';
 import { getAppleColorHex } from '../utils/appleImages';
 import { WhatsAppListSheet } from './WhatsAppListSheet';
+import type { QuoteInitialPayload } from '../utils/quoteImageCanvas';
 
 type InventorySort = 'recentes' | 'menor_preco' | 'maior_preco' | 'modelo';
 
@@ -60,8 +62,11 @@ interface InventoryViewProps {
   onReserveDevice: (device: DeviceItem) => void;
   onSellDevice: (device: DeviceItem) => void;
   onSimulateDevice: (device: DeviceItem) => void;
+  onExportQuoteImage?: (payload: QuoteInitialPayload) => void;
   onPrintLabel: (device: DeviceItem) => void;
   onOpenBatchLabels?: () => void;
+  hasMore?: boolean;
+  onLoadMore?: () => void;
   onNotify: (type: 'success' | 'error' | 'info', text: string) => void;
 }
 
@@ -84,8 +89,11 @@ export function InventoryView({
   onReserveDevice,
   onSellDevice,
   onSimulateDevice,
+  onExportQuoteImage,
   onPrintLabel,
   onOpenBatchLabels,
+  hasMore = false,
+  onLoadMore,
   onNotify,
 }: InventoryViewProps) {
   const { profile } = useAuth();
@@ -103,6 +111,7 @@ export function InventoryView({
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [expandedActionsId, setExpandedActionsId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [removingVariantKey, setRemovingVariantKey] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [copiedRestock, setCopiedRestock] = useState(false);
   const [showRestockList, setShowRestockList] = useState(false);
@@ -125,7 +134,10 @@ export function InventoryView({
       .reduce((acc, d) => acc + (d.condition === 'lacrado' ? getDeviceTotalStock(d) : 1), 0);
     return {
       totalAvailable: lacradosUnits + seminovosUnits,
-      reservedCount: reserved.length,
+      reservedCount: reserved.reduce(
+        (acc, d) => acc + (d.condition === 'lacrado' ? getDeviceTotalStock(d) : 1),
+        0
+      ),
       lacradosCount: lacradosUnits,
       lacradosValue: lacrados.reduce((acc, d) => acc + d.price * getDeviceTotalStock(d), 0),
       seminovosCount: seminovosUnits,
@@ -236,7 +248,7 @@ export function InventoryView({
       12,
       settings.installmentRates || DEFAULT_INSTALLMENT_RATES,
       settings.passCardFeeToCustomer,
-      settings.cardFeeCalculationMode || 'simple_markup'
+      settings.cardFeeCalculationMode || 'infinitepay_repasse'
     );
     const lines = [
       `*${formatTitleName(settings.storeName)}*`,
@@ -285,6 +297,43 @@ export function InventoryView({
     }
   };
 
+  const handleRemoveZeroVariant = async (entry: LowStockEntry) => {
+    if (!profile || !isAdmin) return;
+    const variants = entry.device.colorVariants || [];
+    const remaining = variants.filter((v) => v.color !== entry.color);
+    if (!remaining.some((v) => v.quantity > 0)) return;
+    const key = `${entry.device.id}-${entry.color}`;
+    setRemovingVariantKey(key);
+    try {
+      const nextColor =
+        remaining.find((v) => v.quantity > 0)?.color || remaining[0]?.color || entry.device.color;
+      await updateDevice(
+        entry.device,
+        {
+          model: entry.device.model,
+          storageGb: entry.device.storageGb,
+          batteryHealth: entry.device.batteryHealth,
+          color: nextColor,
+          colorVariants: remaining,
+          condition: entry.device.condition,
+          price: entry.device.price,
+          imei: entry.device.imei,
+          notes: entry.device.notes,
+        },
+        {
+          uid: profile.uid,
+          displayName: profile.displayName,
+          role: profile.role,
+        }
+      );
+      onNotify('success', `Variação ${entry.color} removida de ${entry.model}.`);
+    } catch {
+      onNotify('error', 'Não foi possível remover a variação esgotada.');
+    } finally {
+      setRemovingVariantKey(null);
+    }
+  };
+
   return (
     <div className="space-y-5">
       {/* Header Row */}
@@ -300,15 +349,52 @@ export function InventoryView({
           </p>
         </div>
 
-        <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           {summary.totalAvailable > 0 && onOpenBatchLabels && (
             <button
               type="button"
               onClick={onOpenBatchLabels}
-              className="min-h-[44px] px-3.5 py-2.5 rounded-xl bg-[#1A1A20] hover:bg-[#24242C] border border-[#26262E] text-white font-semibold text-sm flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0"
+              className="flex-1 sm:flex-initial min-w-[140px] min-h-[44px] px-3.5 py-2.5 rounded-xl bg-[#1A1A20] hover:bg-[#24242C] border border-[#26262E] text-white font-semibold text-sm flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0"
             >
               <Printer className="w-4 h-4 text-[#D4AF37] shrink-0" />
               <span>Etiquetas Lote</span>
+            </button>
+          )}
+
+          {summary.totalAvailable > 0 && onExportQuoteImage && (
+            <button
+              type="button"
+              onClick={() => {
+                const topAvailable = devices
+                  .filter((d) => d.status === 'disponivel')
+                  .slice(0, 3);
+                onExportQuoteImage({
+                  mode: 'multi',
+                  multiOptions: topAvailable.map((d, i) => {
+                    const col =
+                      getAvailableColorVariants(d)[0]?.color || formatTitleName(d.color || '');
+                    const subtitle =
+                      d.condition === 'lacrado'
+                        ? col
+                          ? `${col}, lacrado`
+                          : 'Lacrado'
+                        : `Seminovo · Bat. ${d.batteryHealth}%`;
+                    return {
+                      id: `${d.id}-${i}`,
+                      deviceId: d.id,
+                      model: formatDeviceModelName(d.model),
+                      storageGb: d.storageGb,
+                      subtitle,
+                      price: d.price,
+                      color: col,
+                    };
+                  }),
+                });
+              }}
+              className="flex-1 sm:flex-initial min-w-[140px] min-h-[44px] px-3.5 py-2.5 rounded-xl bg-[#1A1A20] hover:bg-[#24242C] border border-[#26262E] text-white font-semibold text-sm flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0"
+            >
+              <ImageIcon className="w-4 h-4 text-[#D4AF37] shrink-0" />
+              <span>Card Imagem</span>
             </button>
           )}
 
@@ -316,7 +402,7 @@ export function InventoryView({
             <button
               type="button"
               onClick={() => setShowWhatsAppList(true)}
-              className="min-h-[44px] px-3.5 py-2.5 rounded-xl bg-[#1A1A20] hover:bg-[#24242C] border border-[#26262E] text-white font-semibold text-sm flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0"
+              className="flex-1 sm:flex-initial min-w-[140px] min-h-[44px] px-3.5 py-2.5 rounded-xl bg-[#1A1A20] hover:bg-[#24242C] border border-[#26262E] text-white font-semibold text-sm flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0"
             >
               <ListChecks className="w-4 h-4 text-[#D4AF37] shrink-0" />
               <span>Lista WhatsApp</span>
@@ -327,7 +413,7 @@ export function InventoryView({
             <button
               type="button"
               onClick={onAddDevice}
-              className="col-span-2 sm:w-auto min-h-[44px] px-4 py-2.5 rounded-xl bg-[#D4AF37] hover:bg-[#E5C158] text-black font-semibold text-sm flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0 active:scale-[0.98]"
+              className="flex-1 sm:flex-initial min-w-[148px] min-h-[44px] px-4 py-2.5 rounded-xl bg-[#D4AF37] hover:bg-[#E5C158] text-black font-semibold text-sm flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0 active:scale-[0.98]"
             >
               <Plus className="w-4 h-4 shrink-0" />
               <span>Novo Aparelho</span>
@@ -365,7 +451,6 @@ export function InventoryView({
           type="button"
           onClick={() => {
             setConditionFilter((prev) => (prev === 'seminovo' ? 'todos' : 'seminovo'));
-            if (brandFilter === 'android') setBrandFilter('todos');
           }}
           aria-pressed={conditionFilter === 'seminovo'}
           className={`text-left bg-[#121216] border rounded-2xl p-3.5 sm:p-4 space-y-1 min-w-0 transition-colors active:scale-[0.99] ${
@@ -439,13 +524,32 @@ export function InventoryView({
                       {item.quantity === 0 ? 'Esgotado' : `${item.quantity} un.`}
                     </span>
                     {isAdmin && (
-                      <button
-                        type="button"
-                        onClick={() => onEditDevice(item.device)}
-                        className="min-h-[32px] px-2.5 rounded-lg bg-[#D4AF37] hover:bg-[#E5C158] text-black font-semibold text-[11px]"
-                      >
-                        Repor
-                      </button>
+                      <div className="flex items-center gap-1.5">
+                        {item.quantity === 0 &&
+                          Boolean(
+                            item.device.colorVariants?.some(
+                              (v) => v.color !== item.color && v.quantity > 0
+                            )
+                          ) && (
+                            <button
+                              type="button"
+                              disabled={removingVariantKey === `${item.device.id}-${item.color}`}
+                              onClick={() => void handleRemoveZeroVariant(item)}
+                              className="min-h-[32px] px-2.5 rounded-lg bg-[#24242C] hover:bg-red-950/60 text-zinc-300 hover:text-red-200 font-medium text-[11px] disabled:opacity-60"
+                            >
+                              {removingVariantKey === `${item.device.id}-${item.color}`
+                                ? '...'
+                                : 'Remover'}
+                            </button>
+                          )}
+                        <button
+                          type="button"
+                          onClick={() => onEditDevice(item.device)}
+                          className="min-h-[32px] px-2.5 rounded-lg bg-[#D4AF37] hover:bg-[#E5C158] text-black font-semibold text-[11px]"
+                        >
+                          Repor
+                        </button>
+                      </div>
                     )}
                   </div>
                 </div>
@@ -536,9 +640,6 @@ export function InventoryView({
                 type="button"
                 onClick={() => {
                   setBrandFilter(cat);
-                  if (cat === 'android' && conditionFilter === 'seminovo') {
-                    setConditionFilter('todos');
-                  }
                 }}
                 className={`min-h-[38px] px-3 rounded-xl text-xs font-semibold border transition-colors whitespace-nowrap ${
                   brandFilter === cat
@@ -558,7 +659,6 @@ export function InventoryView({
 
             {(['lacrado', 'seminovo'] as const).map((cond) => {
               const active = conditionFilter === cond;
-              if (brandFilter === 'android' && cond === 'seminovo') return null;
               return (
                 <button
                   key={cond}
@@ -600,7 +700,9 @@ export function InventoryView({
             </p>
             <p className="text-xs sm:text-sm text-zinc-400 max-w-sm mx-auto">
               {devices.length === 0
-                ? 'O estoque ainda está vazio. Cadastre o primeiro aparelho lacrado ou seminovo.'
+                ? isAdmin
+                  ? 'O estoque ainda está vazio. Cadastre o primeiro aparelho lacrado ou seminovo.'
+                  : 'O estoque ainda está vazio.'
                 : 'Ajuste os filtros ou a busca para visualizar outros aparelhos.'}
             </p>
           </div>
@@ -644,7 +746,7 @@ export function InventoryView({
               12,
               settings.installmentRates || DEFAULT_INSTALLMENT_RATES,
               settings.passCardFeeToCustomer,
-              settings.cardFeeCalculationMode || 'simple_markup'
+              settings.cardFeeCalculationMode || 'infinitepay_repasse'
             );
             const canFinalizeReserved =
               isReserved &&
@@ -858,11 +960,24 @@ export function InventoryView({
                             onClick={() => onSimulateDevice(device)}
                             aria-label={`Simular parcelas de ${device.model}`}
                             title="Simular parcelas (até 12x)"
-                            className="min-h-[44px] px-3 rounded-xl bg-[#1A1A20] hover:bg-[#24242C] text-zinc-200 hover:text-[#D4AF37] font-semibold text-xs flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap active:scale-95"
+                            className="min-h-[44px] px-2.5 sm:px-3 rounded-xl bg-[#1A1A20] hover:bg-[#24242C] text-zinc-200 hover:text-[#D4AF37] font-semibold text-xs flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap active:scale-95 shrink-0"
                           >
                             <Calculator className="w-4 h-4 text-[#D4AF37] shrink-0" />
-                            <span>Simular</span>
+                            <span className="hidden sm:inline">Simular</span>
                           </button>
+
+                          {(isAdmin || settings.allowSellerReserve !== false) && (
+                            <button
+                              type="button"
+                              onClick={() => onReserveDevice(device)}
+                              aria-label={`Reservar ${device.model}`}
+                              title="Reservar aparelho"
+                              className="min-h-[44px] px-2.5 sm:px-3 rounded-xl bg-[#1A1A20] hover:bg-[#24242C] text-zinc-200 hover:text-[#D4AF37] font-semibold text-xs flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap active:scale-95 shrink-0"
+                            >
+                              <Bookmark className="w-4 h-4 text-[#D4AF37] shrink-0" />
+                              <span className="hidden sm:inline">Reservar</span>
+                            </button>
+                          )}
 
                           <button
                             type="button"
@@ -903,7 +1018,42 @@ export function InventoryView({
                         </div>
 
                         {expandedActionsId === device.id && (
-                          <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 pt-1 border-t border-[#202028]">
+                          <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5 pt-1 border-t border-[#202028]">
+                            {onExportQuoteImage && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setExpandedActionsId(null);
+                                  onExportQuoteImage({
+                                    mode: 'single',
+                                    single: {
+                                      model: formatDeviceModelName(device.model),
+                                      storageGb: device.storageGb,
+                                      condition: device.condition,
+                                      batteryHealth:
+                                        device.condition === 'seminovo'
+                                          ? device.batteryHealth
+                                          : undefined,
+                                      color: selectedPreviewColor,
+                                      price: device.price,
+                                      withTradeIn: false,
+                                      tradeInModel: '',
+                                      tradeInStorageGb: 128,
+                                      tradeInValue: 0,
+                                      downPayment: 0,
+                                      cardBrand: 'visa',
+                                      applyCardFee: settings.passCardFeeToCustomer,
+                                      installmentCounts: [12, 10, 6],
+                                    },
+                                  });
+                                }}
+                                className="min-h-[40px] px-2.5 rounded-xl bg-[#1A1A20] hover:bg-[#24242C] text-zinc-200 text-xs font-medium flex items-center justify-center gap-1.5 transition-colors"
+                              >
+                                <ImageIcon className="w-3.5 h-3.5 text-[#D4AF37] shrink-0" />
+                                <span>Imagem</span>
+                              </button>
+                            )}
+
                             <button
                               type="button"
                               onClick={() => {
@@ -915,20 +1065,6 @@ export function InventoryView({
                               <Printer className="w-3.5 h-3.5 text-[#D4AF37] shrink-0" />
                               <span>Etiqueta</span>
                             </button>
-
-                            {(isAdmin || settings.allowSellerReserve !== false) && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setExpandedActionsId(null);
-                                  onReserveDevice(device);
-                                }}
-                                className="min-h-[40px] px-2.5 rounded-xl bg-[#1A1A20] hover:bg-[#24242C] text-zinc-200 text-xs font-medium flex items-center justify-center gap-1.5 transition-colors"
-                              >
-                                <Bookmark className="w-3.5 h-3.5 text-[#D4AF37] shrink-0" />
-                                <span>Reservar</span>
-                              </button>
-                            )}
 
                             {isAdmin && (
                               <>
@@ -982,6 +1118,19 @@ export function InventoryView({
                         <span>Ver Reserva</span>
                       </button>
 
+                      {isAdmin && (
+                        <button
+                          type="button"
+                          onClick={() => onEditDevice(device)}
+                          aria-label={`Editar ${device.model}`}
+                          title="Editar dados do aparelho"
+                          className="min-w-[44px] min-h-[44px] px-3 rounded-xl bg-[#1A1A20] hover:bg-[#24242C] text-zinc-200 hover:text-white text-xs font-medium inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0"
+                        >
+                          <Pencil className="w-3.5 h-3.5 shrink-0" />
+                          <span className="hidden sm:inline">Editar</span>
+                        </button>
+                      )}
+
                       {canFinalizeReserved && (
                         <button
                           type="button"
@@ -1013,11 +1162,27 @@ export function InventoryView({
         </div>
       )}
 
+      {hasMore && onLoadMore && (
+        <div className="flex flex-col sm:flex-row items-center justify-between gap-3 rounded-2xl bg-[#121216] border border-[#26262E] px-4 py-3">
+          <p className="text-xs text-zinc-400">
+            Exibindo os <strong className="text-white">{devices.length}</strong> aparelhos mais recentes. Carregue mais para ver registros antigos.
+          </p>
+          <button
+            type="button"
+            onClick={onLoadMore}
+            className="min-h-[40px] px-4 rounded-xl bg-[#1A1A20] hover:bg-[#24242C] border border-[#26262E] text-[#D4AF37] text-xs font-semibold whitespace-nowrap transition-colors"
+          >
+            Carregar mais aparelhos
+          </button>
+        </div>
+      )}
+
       <WhatsAppListSheet
         open={showWhatsAppList}
         devices={devices}
         settings={settings}
         onClose={() => setShowWhatsAppList(false)}
+        onExportImage={onExportQuoteImage}
         onNotify={onNotify}
       />
     </div>

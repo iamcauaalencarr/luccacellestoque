@@ -187,6 +187,16 @@
           "maxLength": 128,
           "description": "Origin sale ID when created from a customer trade-in"
         },
+        "reservedFromDeviceId": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "Parent multi-unit device ID when split into a single reserved unit"
+        },
+        "lastReservedSplitId": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "Latest reserved split child ID created atomically from this multi-unit device"
+        },
         "reservation": {
           "type": "object",
           "description": "Active reservation details when status is reservado"
@@ -287,7 +297,23 @@
         },
         "cardFeePercent": {
           "type": "number",
-          "description": "Applied card fee percentage"
+          "description": "Applied credit card fee percentage"
+        },
+        "debitFeePercent": {
+          "type": "number",
+          "description": "Applied debit card fee percentage"
+        },
+        "cardFeeAmount": {
+          "type": "number",
+          "description": "Card fee amount in BRL charged on the transaction"
+        },
+        "depositApplied": {
+          "type": "number",
+          "description": "Reservation deposit amount in BRL deducted from the remaining balance"
+        },
+        "totalCharged": {
+          "type": "number",
+          "description": "Total amount in BRL charged to the customer after trade-in, deposit, and passed-through card fees"
         },
         "warrantyDays": {
           "type": "integer",

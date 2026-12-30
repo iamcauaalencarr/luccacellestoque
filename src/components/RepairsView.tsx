@@ -24,13 +24,16 @@ import {
 } from '../utils/formatters';
 import { NEXT_REPAIR_STATUS, RepairStatusBadge } from './RepairStatusBadge';
 import { isTrackingExpired } from '../utils/trackingSecurity';
+import { getLocalRepairTrackingUrl } from '../utils/localRepairLinks';
 
-type RepairFilter = 'abertos' | 'prontos' | 'entregues' | 'cancelados' | 'todos';
+type RepairFilter = 'abertos' | 'aguardando_peca' | 'prontos' | 'entregues' | 'cancelados' | 'todos';
 
 interface RepairsViewProps {
   repairs: RepairOrder[];
   settings: StoreSettings;
   loading: boolean;
+  hasMore?: boolean;
+  onLoadMore?: () => void;
   onAddRepair: () => void;
   onSelectRepair: (repair: RepairOrder) => void;
   onDelivered?: (repair: RepairOrder) => void;
@@ -41,6 +44,8 @@ export function RepairsView({
   repairs,
   settings,
   loading,
+  hasMore = false,
+  onLoadMore,
   onAddRepair,
   onSelectRepair,
   onDelivered,
@@ -81,6 +86,7 @@ export function RepairsView({
       if (filter === 'abertos' && (r.status === 'entregue' || r.status === 'cancelado')) {
         return false;
       }
+      if (filter === 'aguardando_peca' && r.status !== 'aguardando_peca') return false;
       if (filter === 'prontos' && r.status !== 'pronto') return false;
       if (filter === 'entregues' && r.status !== 'entregue') return false;
       if (filter === 'cancelados' && r.status !== 'cancelado') return false;
@@ -97,24 +103,29 @@ export function RepairsView({
     });
   }, [repairs, search, filter]);
 
+  const getResolvedTrackingUrl = (repair: RepairOrder): string | null => {
+    const isBlocked =
+      repair.trackingRevoked === true || isTrackingExpired({ expiresAt: repair.trackingExpiresAt });
+    if (isBlocked) return null;
+    if (repair.trackingTokenHash) {
+      return getLocalRepairTrackingUrl(repair.id);
+    }
+    return repair.trackingToken ? buildRepairTrackingUrl(repair.trackingToken) : null;
+  };
+
   const handleCopyLink = async (repair: RepairOrder, e: React.MouseEvent) => {
     e.stopPropagation();
-    const isLegacyValid =
-      Boolean(repair.trackingToken) &&
-      !repair.trackingTokenHash &&
-      repair.trackingRevoked !== true &&
-      !isTrackingExpired({ expiresAt: repair.trackingExpiresAt });
-    if (!isLegacyValid || !repair.trackingToken) {
+    const url = getResolvedTrackingUrl(repair);
+    if (!url) {
       onSelectRepair(repair);
       onNotify(
         'info',
         repair.trackingRevoked || isTrackingExpired({ expiresAt: repair.trackingExpiresAt })
           ? 'Link anterior revogado ou expirado. Abra a OS para gerar um novo link seguro.'
-          : 'Por segurança, abra a OS para gerar um novo link de envio único.'
+          : 'Por segurança, o link fica salvo só no aparelho que o criou. Abra a OS para gerar um novo.'
       );
       return;
     }
-    const url = buildRepairTrackingUrl(repair.trackingToken);
     try {
       await navigator.clipboard.writeText(url);
       setCopiedId(repair.id);
@@ -140,7 +151,7 @@ export function RepairsView({
         role: profile.role,
       });
       if (nextStatus === 'entregue') {
-        onDelivered?.(repair);
+        onDelivered?.({ ...repair, status: 'entregue' });
       }
       if (result.warning) {
         onNotify('info', result.warning);
@@ -219,8 +230,15 @@ export function RepairsView({
 
         <button
           type="button"
-          onClick={() => setFilter('abertos')}
-          className="rounded-xl bg-[#121216] border border-[#26262E] p-3.5 text-left hover:border-zinc-600 transition-colors"
+          onClick={() =>
+            setFilter((prev) => (prev === 'aguardando_peca' ? 'abertos' : 'aguardando_peca'))
+          }
+          aria-pressed={filter === 'aguardando_peca'}
+          className={`rounded-xl border p-3.5 text-left transition-colors ${
+            filter === 'aguardando_peca'
+              ? 'bg-amber-500/12 border-amber-500/45'
+              : 'bg-[#121216] border-[#26262E] hover:border-zinc-600'
+          }`}
         >
           <div className="flex items-center justify-between text-zinc-400 mb-1">
             <span className="text-[11px] font-medium">Aguard. peça</span>
@@ -275,6 +293,7 @@ export function RepairsView({
           {(
             [
               { id: 'abertos', label: 'Abertos', count: counts.abertos },
+              { id: 'aguardando_peca', label: 'Aguard. peça', count: counts.aguardandoPeca },
               { id: 'prontos', label: 'Prontos', count: counts.prontos },
               { id: 'entregues', label: 'Entregues', count: counts.entregues },
               { id: 'cancelados', label: 'Cancelados', count: counts.cancelados },
@@ -338,20 +357,19 @@ export function RepairsView({
           {filteredRepairs.map((repair) => {
             const displayedPrice = repair.finalPrice ?? repair.estimatedPrice;
             const nextStatus = NEXT_REPAIR_STATUS[repair.status];
-            const canShareLegacy =
-              Boolean(repair.trackingToken) &&
-              !repair.trackingTokenHash &&
-              repair.trackingRevoked !== true &&
-              !isTrackingExpired({ expiresAt: repair.trackingExpiresAt });
+            const resolvedTrackingUrl = getResolvedTrackingUrl(repair);
+            const canShareUrl = Boolean(resolvedTrackingUrl);
             const waUrl = buildWhatsAppUrl(
               repair.customerPhone,
               buildRepairWhatsAppMessage(
                 {
                   ...repair,
-                  trackingToken: canShareLegacy ? repair.trackingToken : undefined,
+                  trackingToken:
+                    canShareUrl && !repair.trackingTokenHash ? repair.trackingToken : undefined,
                 },
                 settings.storeName || 'Lucca Cell',
-                settings.storeAddress
+                settings.storeAddress,
+                resolvedTrackingUrl || undefined
               )
             );
             const isCopied = copiedId === repair.id;
@@ -408,7 +426,7 @@ export function RepairsView({
                     onClick={(e) => handleCopyLink(repair, e)}
                     className="min-h-[36px] px-3 rounded-lg bg-[#1A1A20] hover:bg-[#25252E] border border-[#26262E] text-zinc-200 text-xs font-medium inline-flex items-center gap-1.5 transition-colors"
                   >
-                    {canShareLegacy ? (
+                    {canShareUrl ? (
                       isCopied ? (
                         <>
                           <Check className="w-3.5 h-3.5 text-emerald-400" />
@@ -463,6 +481,21 @@ export function RepairsView({
               </article>
             );
           })}
+        </div>
+      )}
+
+      {hasMore && onLoadMore && (
+        <div className="flex flex-col sm:flex-row items-center justify-between gap-3 rounded-2xl bg-[#121216] border border-[#26262E] px-4 py-3">
+          <p className="text-xs text-zinc-400">
+            Exibindo as <strong className="text-white">{repairs.length}</strong> ordens de serviço mais recentes.
+          </p>
+          <button
+            type="button"
+            onClick={onLoadMore}
+            className="min-h-[40px] px-4 rounded-xl bg-[#1A1A20] hover:bg-[#24242C] border border-[#26262E] text-[#D4AF37] text-xs font-semibold whitespace-nowrap transition-colors"
+          >
+            Carregar mais OS
+          </button>
         </div>
       )}
     </div>

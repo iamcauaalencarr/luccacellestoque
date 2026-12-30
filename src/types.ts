@@ -394,7 +394,7 @@ export const SCHEMA_LIMITS = {
   REPAIR_PROBLEM_MAX: 400,
   REPAIR_NOTES_MAX: 400,
   REPAIR_READY_LABEL_MAX: 60,
-  REPAIR_TIMELINE_MAX: 10,
+  REPAIR_TIMELINE_MAX: 20,
   REPAIR_CHECKLIST_NOTE_MAX: 200,
   REPAIR_PHOTO_MAX_COUNT: 6,
   REPAIR_PHOTO_CAPTION_MAX: 120,
@@ -460,7 +460,7 @@ export const DEFAULT_STORE_SETTINGS: StoreSettings = {
   whatsappListFooter: 'Aceitamos seu iPhone usado na troca! Parcelamos em até 12x.',
   debitFeePercent: INFINITEPAY_PRESETS[0].debitFeePercent,
   passCardFeeToCustomer: true,
-  cardFeeCalculationMode: 'simple_markup',
+  cardFeeCalculationMode: 'infinitepay_repasse',
   installmentRates: { ...DEFAULT_INSTALLMENT_RATES },
   defaultLabelPresetId: '30x20',
   defaultLabelStyleId: 'boutique',
@@ -471,7 +471,7 @@ export const DEFAULT_STORE_SETTINGS: StoreSettings = {
 };
 
 export interface UserPreferences {
-  defaultTab: 'estoque' | 'relatorios';
+  defaultTab: 'estoque' | 'reparos' | 'relatorios';
   defaultInventorySort: 'recentes' | 'menor_preco' | 'maior_preco' | 'modelo';
   defaultConditionFilter: 'todos' | DeviceCondition;
   showInstallmentPreview: boolean;
@@ -536,6 +536,8 @@ export interface DeviceItem {
   imei?: string;
   notes?: string;
   tradeInFromSaleId?: string;
+  reservedFromDeviceId?: string;
+  lastReservedSplitId?: string;
   reservation?: DeviceReservation;
   createdBy: string;
   createdAt?: Timestamp | null;
@@ -571,6 +573,10 @@ export interface SaleRecord {
   paymentBreakdown?: PaymentBreakdown;
   installments?: number;
   cardFeePercent?: number;
+  debitFeePercent?: number;
+  cardFeeAmount?: number;
+  depositApplied?: number;
+  totalCharged?: number;
   warrantyDays?: number;
   tradeIn?: TradeInRecord;
   customerName?: string;

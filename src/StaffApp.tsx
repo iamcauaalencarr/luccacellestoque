@@ -31,6 +31,7 @@ import {
   type UserPreferences,
 } from './types';
 import { loadUserPreferences, saveUserPreferences } from './utils/userPreferences';
+import { removeLocalRepairToken, saveLocalRepairToken } from './utils/localRepairLinks';
 import { LoginView } from './components/LoginView';
 import { InventoryView } from './components/InventoryView';
 import { ReportsView } from './components/ReportsView';
@@ -45,6 +46,8 @@ import { ReservationSheet } from './components/ReservationSheet';
 import { WarrantyReceiptSheet } from './components/WarrantyReceiptSheet';
 import { GoogleUsernameModal } from './components/GoogleUsernameModal';
 import { SaleSimulatorSheet } from './components/SaleSimulatorSheet';
+import { QuoteImageSheet } from './components/QuoteImageSheet';
+import type { QuoteInitialPayload } from './utils/quoteImageCanvas';
 import { RepairsView } from './components/RepairsView';
 import { RepairFormSheet } from './components/RepairFormSheet';
 import { RepairDetailSheet } from './components/RepairDetailSheet';
@@ -90,6 +93,9 @@ function MainShell() {
   const [settings, setSettings] = useState<StoreSettings>(DEFAULT_STORE_SETTINGS);
   const [loadingData, setLoadingData] = useState(true);
   const [loadingRepairs, setLoadingRepairs] = useState(true);
+  const [devicesLimit, setDevicesLimit] = useState(500);
+  const [salesLimit, setSalesLimit] = useState(500);
+  const [repairsLimit, setRepairsLimit] = useState(500);
 
   const [repairFormOpen, setRepairFormOpen] = useState(false);
   const [editingRepair, setEditingRepair] = useState<RepairOrder | null>(null);
@@ -115,6 +121,8 @@ function MainShell() {
   } | null>(null);
   const [simulatorOpen, setSimulatorOpen] = useState(false);
   const [simulatorDevice, setSimulatorDevice] = useState<DeviceItem | null>(null);
+  const [quoteImageOpen, setQuoteImageOpen] = useState(false);
+  const [quoteImagePayload, setQuoteImagePayload] = useState<QuoteInitialPayload | null>(null);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
   const notify = useCallback((type: ToastMessage['type'], text: string) => {
@@ -172,7 +180,11 @@ function MainShell() {
     setLoadingData(true);
     setLoadingRepairs(true);
 
-    const repairsQuery = query(collection(db, 'repairs'), orderBy('createdAt', 'desc'), limit(500));
+    const repairsQuery = query(
+      collection(db, 'repairs'),
+      orderBy('createdAt', 'desc'),
+      limit(repairsLimit)
+    );
     const unsubRepairs = onSnapshot(
       repairsQuery,
       (snap) => {
@@ -187,7 +199,11 @@ function MainShell() {
       }
     );
 
-    const devicesQuery = query(collection(db, 'devices'), orderBy('createdAt', 'desc'), limit(500));
+    const devicesQuery = query(
+      collection(db, 'devices'),
+      orderBy('createdAt', 'desc'),
+      limit(devicesLimit)
+    );
     const unsubDevices = onSnapshot(
       devicesQuery,
       (snap) => {
@@ -203,12 +219,12 @@ function MainShell() {
     );
 
     const salesQuery = isAdmin
-      ? query(collection(db, 'sales'), orderBy('createdAt', 'desc'), limit(500))
+      ? query(collection(db, 'sales'), orderBy('createdAt', 'desc'), limit(salesLimit))
       : query(
           collection(db, 'sales'),
           where('sellerId', '==', profile.uid),
           orderBy('createdAt', 'desc'),
-          limit(500)
+          limit(salesLimit)
         );
 
     const unsubSales = onSnapshot(
@@ -283,7 +299,7 @@ function MainShell() {
       unsubSettings();
       if (unsubAudit) unsubAudit();
     };
-  }, [isStaffReady, profile, isAdmin]);
+  }, [isStaffReady, profile, isAdmin, devicesLimit, salesLimit, repairsLimit]);
 
   if (!authReady) {
     return (
@@ -327,6 +343,11 @@ function MainShell() {
   const openSimulator = (device: DeviceItem | null = null) => {
     setSimulatorDevice(device);
     setSimulatorOpen(true);
+  };
+
+  const openQuoteImage = (payload: QuoteInitialPayload) => {
+    setQuoteImagePayload(payload);
+    setQuoteImageOpen(true);
   };
 
   const desktopNavItems: NavEntry[] = isAdmin
@@ -475,21 +496,6 @@ function MainShell() {
             />
 
             <div className="flex items-center gap-1 shrink-0">
-              {isAdmin && (
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('config')}
-                  aria-label="Configurações do app e conta"
-                  className={`min-h-[44px] px-2.5 rounded-xl text-xs flex items-center gap-1.5 transition-colors whitespace-nowrap active:scale-[0.97] ${
-                    activeTab === 'config'
-                      ? 'bg-[#1A1A20] text-[#D4AF37]'
-                      : 'text-zinc-300 hover:text-white'
-                  }`}
-                >
-                  <Settings className="w-4 h-4 text-[#D4AF37] shrink-0" />
-                  <span className="font-medium">Config.</span>
-                </button>
-              )}
               <button
                 type="button"
                 onClick={() => signOut()}
@@ -529,8 +535,11 @@ function MainShell() {
                 onReserveDevice={(device) => setReservingDevice(device)}
                 onSellDevice={(device) => setSellingDevice(device)}
                 onSimulateDevice={(device) => openSimulator(device)}
+                onExportQuoteImage={openQuoteImage}
                 onPrintLabel={(device) => setLabelDevice(device)}
                 onOpenBatchLabels={() => setBatchLabelsOpen(true)}
+                hasMore={devices.length >= devicesLimit}
+                onLoadMore={() => setDevicesLimit((prev) => prev + 500)}
                 onNotify={notify}
               />
             )}
@@ -540,6 +549,8 @@ function MainShell() {
                 repairs={repairs}
                 settings={settings}
                 loading={loadingRepairs}
+                hasMore={repairs.length >= repairsLimit}
+                onLoadMore={() => setRepairsLimit((prev) => prev + 500)}
                 onAddRepair={() => {
                   setEditingRepair(null);
                   setRepairFormOpen(true);
@@ -563,6 +574,8 @@ function MainShell() {
                 staff={staff}
                 settings={settings}
                 loading={loadingData}
+                hasMoreSales={sales.length >= salesLimit}
+                onLoadMoreSales={() => setSalesLimit((prev) => prev + 500)}
                 onOpenWarranty={(sale) => setWarrantyTarget({ sale, justCompleted: false })}
               />
             )}
@@ -799,6 +812,19 @@ function MainShell() {
         }}
         onProceedToSell={(d) => setSellingDevice(d)}
         onProceedToReserve={(d) => setReservingDevice(d)}
+        onExportImage={(payload) => openQuoteImage(payload)}
+        onNotify={notify}
+      />
+
+      <QuoteImageSheet
+        open={quoteImageOpen}
+        initialPayload={quoteImagePayload}
+        devices={devices}
+        settings={settings}
+        onClose={() => {
+          setQuoteImageOpen(false);
+          setQuoteImagePayload(null);
+        }}
         onNotify={notify}
       />
 
@@ -812,6 +838,7 @@ function MainShell() {
           setEditingRepair(null);
         }}
         onCreated={(created) => {
+          saveLocalRepairToken(created.id, created.trackingToken);
           setSelectedRepairId(created.id);
           setOneTimeShare({
             orderCode: created.orderCode,
@@ -848,7 +875,11 @@ function MainShell() {
           setEditingRepair(repair);
           setRepairFormOpen(true);
         }}
-        onLinkRotated={(payload) => setOneTimeShare(payload)}
+        onLinkRotated={(repairId, payload) => {
+          saveLocalRepairToken(repairId, payload.trackingToken);
+          setOneTimeShare(payload);
+        }}
+        onDeleted={(repairId) => removeLocalRepairToken(repairId)}
         onNotify={notify}
       />
 

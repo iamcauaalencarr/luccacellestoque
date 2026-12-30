@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Check, Copy, RotateCcw, Share2, X } from 'lucide-react';
+import { Check, Copy, Image as ImageIcon, RotateCcw, Share2, X } from 'lucide-react';
 import type { DeviceCondition, DeviceItem, StoreSettings } from '../types';
+import type { QuoteInitialPayload } from '../utils/quoteImageCanvas';
 import {
   calculateInstallment,
   formatBRL,
@@ -15,6 +16,7 @@ interface WhatsAppListSheetProps {
   devices: DeviceItem[];
   settings: StoreSettings;
   onClose: () => void;
+  onExportImage?: (payload: QuoteInitialPayload) => void;
   onNotify: (type: 'success' | 'error' | 'info', text: string) => void;
 }
 
@@ -69,6 +71,7 @@ export function WhatsAppListSheet({
   devices,
   settings,
   onClose,
+  onExportImage,
   onNotify,
 }: WhatsAppListSheetProps) {
   const [conditionScope, setConditionScope] = useState<ListConditionScope>('todos');
@@ -389,7 +392,43 @@ export function WhatsAppListSheet({
         </div>
 
         {/* Sticky Bottom CTA */}
-        <div className="px-4 sm:px-5 py-3.5 pb-safe border-t border-[#26262E] bg-[#121216] flex items-center gap-2.5 shrink-0">
+        <div className="px-4 sm:px-5 py-3.5 pb-safe border-t border-[#26262E] bg-[#121216] flex flex-wrap items-center gap-2 shrink-0">
+          {onExportImage && filteredDevices.length > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                const picked = filteredDevices.slice(0, 6);
+                onExportImage({
+                  mode: 'multi',
+                  multiOptions: picked.map((d, idx) => {
+                    const col =
+                      getAvailableColorVariants(d)[0]?.color || formatTitleName(d.color || '');
+                    const subtitle =
+                      d.condition === 'lacrado'
+                        ? col
+                          ? `${col}, lacrado`
+                          : 'Lacrado'
+                        : includeBattery
+                          ? `Seminovo · Bat. ${d.batteryHealth}%`
+                          : 'Seminovo';
+                    return {
+                      id: `${d.id}-${idx}`,
+                      deviceId: d.id,
+                      model: formatDeviceModelName(d.model),
+                      storageGb: d.storageGb,
+                      subtitle,
+                      price: d.price,
+                      color: col,
+                    };
+                  }),
+                });
+              }}
+              className="min-h-[48px] px-3.5 rounded-xl bg-[#1A1A20] hover:bg-[#24242C] border border-[#D4AF37]/40 text-[#D4AF37] font-semibold text-sm flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
+            >
+              <ImageIcon className="w-4 h-4 shrink-0" />
+              <span>Imagem</span>
+            </button>
+          )}
           {canShare && (
             <button
               type="button"
