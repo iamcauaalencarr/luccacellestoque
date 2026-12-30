@@ -4,6 +4,7 @@ import {
   Download,
   ExternalLink,
   Layers,
+  Loader2,
   Search,
   ShieldCheck,
   TrendingUp,
@@ -12,6 +13,8 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
+import { useBoundedWait, useDebouncedValue } from '../hooks/useUx';
+import { BoundedWaitBanner, EmptyStateCard, ReportsSkeleton } from './UxPrimitives';
 import type {
   DeviceItem,
   SaleRecord,
@@ -43,6 +46,7 @@ interface ReportsViewProps {
   loading: boolean;
   hasMoreSales?: boolean;
   onLoadMoreSales?: () => void;
+  onRetryLoad?: () => void;
   onOpenWarranty: (sale: SaleRecord) => void;
 }
 
@@ -75,6 +79,7 @@ export function ReportsView({
   loading,
   hasMoreSales = false,
   onLoadMoreSales,
+  onRetryLoad,
   onOpenWarranty,
 }: ReportsViewProps) {
   const { profile } = useAuth();
@@ -83,6 +88,9 @@ export function ReportsView({
   const [period, setPeriod] = useState<PeriodFilter>('tudo');
   const [selectedSellerId, setSelectedSellerId] = useState<string>('todos');
   const [customerSearch, setCustomerSearch] = useState('');
+  const { debouncedValue: debouncedCustomerSearch, isPending: isCustomerSearchPending } =
+    useDebouncedValue(customerSearch, 250);
+  const boundedWait = useBoundedWait(loading, 4500, 10000);
 
   // Stock Comparison: Lacrados vs Seminovos (available inventory)
   const stockComparison = useMemo(() => {
@@ -295,7 +303,7 @@ export function ReportsView({
   }, [sales, devices]);
 
   const filteredCustomers = useMemo(() => {
-    const q = customerSearch.trim().toLowerCase();
+    const q = debouncedCustomerSearch.trim().toLowerCase();
     if (!q) return customers;
     return customers.filter(
       (c) =>
@@ -307,7 +315,7 @@ export function ReportsView({
             (s.imei && s.imei.toLowerCase().includes(q))
         )
     );
-  }, [customers, customerSearch]);
+  }, [customers, debouncedCustomerSearch]);
 
   const handleExportCsv = () => {
     if (visibleSalesList.length === 0) return;
@@ -400,11 +408,20 @@ export function ReportsView({
   if (loading) {
     return (
       <div className="space-y-4">
-        <div className="h-8 w-56 bg-[#121216] rounded-xl animate-pulse" />
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          <div className="h-44 bg-[#121216] border border-[#26262E] rounded-2xl animate-pulse" />
-          <div className="h-44 bg-[#121216] border border-[#26262E] rounded-2xl animate-pulse" />
-        </div>
+        <BoundedWaitBanner
+          isSlow={boundedWait.isSlow}
+          isTimedOut={boundedWait.isTimedOut}
+          elapsedSec={boundedWait.elapsedSec}
+          onRetry={
+            onRetryLoad
+              ? () => {
+                  boundedWait.resetWait();
+                  onRetryLoad();
+                }
+              : undefined
+          }
+        />
+        <ReportsSkeleton />
       </div>
     );
   }
@@ -481,14 +498,23 @@ export function ReportsView({
       {subTab === 'clientes' ? (
         <div className="space-y-4">
           <div className="relative">
-            <Search className="w-4 h-4 text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            {isCustomerSearchPending ? (
+              <Loader2 className="w-4 h-4 text-[#D4AF37] animate-spin absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            ) : (
+              <Search className="w-4 h-4 text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            )}
             <input
               type="search"
               value={customerSearch}
               onChange={(e) => setCustomerSearch(e.target.value)}
               placeholder="Buscar por cliente, telefone, modelo ou IMEI..."
-              className="w-full min-h-[46px] pl-10 pr-11 rounded-xl bg-[#121216] border border-[#26262E] text-white placeholder:text-zinc-500 text-base sm:text-sm focus:outline-none focus:border-[#D4AF37]"
+              className="w-full min-h-[46px] pl-10 pr-20 rounded-xl bg-[#121216] border border-[#26262E] text-white placeholder:text-zinc-500 text-base sm:text-sm focus:outline-none focus:border-[#D4AF37]"
             />
+            {isCustomerSearchPending && (
+              <span className="hidden sm:inline text-[11px] text-[#EED06B] absolute right-11 top-1/2 -translate-y-1/2 pointer-events-none">
+                Buscando...
+              </span>
+            )}
             {customerSearch && (
               <button
                 type="button"
@@ -502,15 +528,24 @@ export function ReportsView({
           </div>
 
           {filteredCustomers.length === 0 ? (
-            <div className="bg-[#121216] border border-[#26262E] rounded-2xl p-8 text-center space-y-2">
-              <UserCheck className="w-6 h-6 text-[#D4AF37] mx-auto" />
-              <p className="font-display font-semibold text-white text-base">
-                Nenhum cliente encontrado
-              </p>
-              <p className="text-xs text-zinc-400 max-w-sm mx-auto">
-                Informe o nome ou WhatsApp do cliente ao registrar uma venda ou reserva para montar sua base automaticamente.
-              </p>
-            </div>
+            <EmptyStateCard
+              icon={UserCheck}
+              title={
+                customers.length === 0
+                  ? 'Nenhum cliente registrado ainda'
+                  : 'Nenhum cliente encontrado na busca'
+              }
+              description={
+                customers.length === 0
+                  ? 'Informe o nome ou WhatsApp do cliente ao registrar uma venda ou reserva para montar sua base automaticamente.'
+                  : `Não encontramos resultados para "${customerSearch}". Tente buscar por outro nome, telefone ou modelo.`
+              }
+              secondaryAction={
+                customerSearch
+                  ? { label: 'Limpar busca', onClick: () => setCustomerSearch('') }
+                  : undefined
+              }
+            />
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               {filteredCustomers.map((customer) => {

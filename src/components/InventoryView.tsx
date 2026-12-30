@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Bookmark,
@@ -11,17 +11,24 @@ import {
   CopyPlus,
   Image as ImageIcon,
   ListChecks,
+  Loader2,
   MoreHorizontal,
   Pencil,
   Plus,
   Printer,
+  RotateCcw,
   Search,
   Share2,
   ShoppingBag,
+  SlidersHorizontal,
   Smartphone,
   Trash2,
   X,
 } from 'lucide-react';
+import { SCHEMA_LIMITS } from '../types';
+import { useBoundedWait, useDebouncedValue } from '../hooks/useUx';
+import { parseLenientBRL } from '../utils/postel';
+import { BoundedWaitBanner, EmptyStateCard, InventorySkeleton } from './UxPrimitives';
 import {
   DEFAULT_INSTALLMENT_RATES,
   type DeviceCondition,
@@ -68,6 +75,9 @@ interface InventoryViewProps {
   onOpenBatchLabels?: () => void;
   hasMore?: boolean;
   onLoadMore?: () => void;
+  onRetryLoad?: () => void;
+  searchInputRef?: React.RefObject<HTMLInputElement | null>;
+  toggleFilterSignal?: number;
   onNotify: (type: 'success' | 'error' | 'info', text: string) => void;
 }
 
@@ -95,20 +105,36 @@ export function InventoryView({
   onOpenBatchLabels,
   hasMore = false,
   onLoadMore,
+  onRetryLoad,
+  searchInputRef,
+  toggleFilterSignal = 0,
   onNotify,
 }: InventoryViewProps) {
   const { profile } = useAuth();
   const isAdmin = profile?.role === 'admin';
 
+  const defaultSort: InventorySort = preferences?.defaultInventorySort || 'recentes';
+  const defaultCondition: 'todos' | DeviceCondition =
+    preferences?.defaultConditionFilter || 'todos';
+
   const [search, setSearch] = useState('');
-  const [sortBy, setSortBy] = useState<InventorySort>(
-    preferences?.defaultInventorySort || 'recentes'
+  const { debouncedValue: debouncedSearch, isPending: isSearchPending } = useDebouncedValue(
+    search,
+    250
   );
-  const [conditionFilter, setConditionFilter] = useState<'todos' | DeviceCondition>(
-    preferences?.defaultConditionFilter || 'todos'
-  );
+  const [sortBy, setSortBy] = useState<InventorySort>(defaultSort);
+  const [conditionFilter, setConditionFilter] = useState<'todos' | DeviceCondition>(defaultCondition);
   const [brandFilter, setBrandFilter] = useState<'todos' | 'iphone' | 'android'>('todos');
   const [statusFilter, setStatusFilter] = useState<DeviceStatus>('disponivel');
+  const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
+  const [storageFilter, setStorageFilter] = useState<number | 'todos'>('todos');
+  const [minPriceFilter, setMinPriceFilter] = useState('');
+  const [maxPriceFilter, setMaxPriceFilter] = useState('');
+  const [minBatteryFilter, setMinBatteryFilter] = useState<number>(0);
+  const [onlyWithImei, setOnlyWithImei] = useState(false);
+  const [onlyLowStock, setOnlyLowStock] = useState(false);
+  const [optimisticDeletedIds, setOptimisticDeletedIds] = useState<string[]>([]);
+  const [optimisticHiddenVariants, setOptimisticHiddenVariants] = useState<string[]>([]);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [expandedActionsId, setExpandedActionsId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -119,10 +145,68 @@ export function InventoryView({
   const [previewColors, setPreviewColors] = useState<Record<string, string>>({});
   const [showWhatsAppList, setShowWhatsAppList] = useState(false);
 
+  const boundedWait = useBoundedWait(loading, 4500, 10000);
+
+  useEffect(() => {
+    if (toggleFilterSignal > 0) {
+      setShowAdvancedFilters((prev) => !prev);
+    }
+  }, [toggleFilterSignal]);
+
+  const parsedMinPrice = minPriceFilter.trim() ? parseLenientBRL(minPriceFilter) : Number.NaN;
+  const parsedMaxPrice = maxPriceFilter.trim() ? parseLenientBRL(maxPriceFilter) : Number.NaN;
+  const hasInvalidPriceRange =
+    Number.isFinite(parsedMinPrice) &&
+    Number.isFinite(parsedMaxPrice) &&
+    parsedMinPrice > parsedMaxPrice;
+
+  const advancedFilterCount =
+    (storageFilter !== 'todos' ? 1 : 0) +
+    (Number.isFinite(parsedMinPrice) && parsedMinPrice > 0 ? 1 : 0) +
+    (Number.isFinite(parsedMaxPrice) && parsedMaxPrice > 0 ? 1 : 0) +
+    (minBatteryFilter > 0 ? 1 : 0) +
+    (onlyWithImei ? 1 : 0) +
+    (onlyLowStock ? 1 : 0);
+
+  const hasAnyActiveFilter =
+    Boolean(search.trim()) ||
+    brandFilter !== 'todos' ||
+    conditionFilter !== 'todos' ||
+    statusFilter !== 'disponivel' ||
+    advancedFilterCount > 0;
+
+  const clearAllFilters = () => {
+    setSearch('');
+    setBrandFilter('todos');
+    setConditionFilter('todos');
+    setStatusFilter('disponivel');
+    setStorageFilter('todos');
+    setMinPriceFilter('');
+    setMaxPriceFilter('');
+    setMinBatteryFilter(0);
+    setOnlyWithImei(false);
+    setOnlyLowStock(false);
+  };
+
+  const restoreDefaultFilters = () => {
+    clearAllFilters();
+    setSortBy(defaultSort);
+    setConditionFilter(defaultCondition);
+    onNotify('info', 'Filtros e ordenação restaurados para o padrão.');
+  };
+
+  const visibleDevices = useMemo(
+    () =>
+      optimisticDeletedIds.length === 0
+        ? devices
+        : devices.filter((d) => !optimisticDeletedIds.includes(d.id)),
+    [devices, optimisticDeletedIds]
+  );
+
   const summary = useMemo(() => {
-    const available = devices.filter((d) => d.status === 'disponivel');
-    const reserved = devices.filter((d) => d.status === 'reservado');
-    const sold = devices.filter((d) => d.status === 'vendido');
+    const available = visibleDevices.filter((d) => d.status === 'disponivel');
+    const reserved = visibleDevices.filter((d) => d.status === 'reservado');
+    const sold = visibleDevices.filter((d) => d.status === 'vendido');
     const lacrados = available.filter((d) => d.condition === 'lacrado');
     const seminovos = available.filter((d) => d.condition === 'seminovo');
     const lacradosUnits = lacrados.reduce((acc, d) => acc + getDeviceTotalStock(d), 0);
@@ -147,16 +231,18 @@ export function InventoryView({
       iphoneCount: iphoneUnits,
       androidCount: androidUnits,
     };
-  }, [devices]);
+  }, [visibleDevices]);
 
   const lowStockAlerts = useMemo<LowStockEntry[]>(() => {
     const threshold = settings.lowStockThreshold ?? 1;
     const alerts: LowStockEntry[] = [];
-    for (const d of devices) {
+    for (const d of visibleDevices) {
       if (d.status !== 'disponivel' || d.condition !== 'lacrado') continue;
       if (d.colorVariants && d.colorVariants.length > 0) {
         const variants = getDeviceColorVariants(d);
         for (const v of variants) {
+          const variantKey = `${d.id}-${v.color}`;
+          if (optimisticHiddenVariants.includes(variantKey)) continue;
           if (v.quantity <= threshold) {
             alerts.push({
               device: d,
@@ -178,7 +264,7 @@ export function InventoryView({
       }
     }
     return alerts.sort((a, b) => a.quantity - b.quantity);
-  }, [devices, settings.lowStockThreshold]);
+  }, [visibleDevices, settings.lowStockThreshold, optimisticHiddenVariants]);
 
   const filteredDevices = useMemo(() => {
     const normalizeText = (value: string) =>
@@ -186,12 +272,28 @@ export function InventoryView({
         .normalize('NFD')
         .replace(/[\u0300-\u036f]/g, '')
         .toLowerCase();
-    const q = normalizeText(search.trim());
-    const list = devices.filter((d) => {
+    const q = normalizeText(debouncedSearch.trim());
+    const threshold = settings.lowStockThreshold ?? 1;
+    const list = visibleDevices.filter((d) => {
       if (d.status !== statusFilter) return false;
       if (conditionFilter !== 'todos' && d.condition !== conditionFilter) return false;
       if (brandFilter === 'iphone' && !isAppleModel(d.model)) return false;
       if (brandFilter === 'android' && isAppleModel(d.model)) return false;
+      if (storageFilter !== 'todos' && d.storageGb !== storageFilter) return false;
+      if (Number.isFinite(parsedMinPrice) && parsedMinPrice > 0 && d.price < parsedMinPrice) {
+        return false;
+      }
+      if (Number.isFinite(parsedMaxPrice) && parsedMaxPrice > 0 && d.price > parsedMaxPrice) {
+        return false;
+      }
+      if (minBatteryFilter > 0 && d.batteryHealth < minBatteryFilter) return false;
+      if (onlyWithImei && !(d.imei && d.imei.trim().length > 0)) return false;
+      if (onlyLowStock) {
+        if (d.condition !== 'lacrado') return false;
+        const variants = getDeviceColorVariants(d);
+        const hasLow = variants.some((v) => v.quantity <= threshold);
+        if (!hasLow) return false;
+      }
       if (!q) return true;
       return (
         normalizeText(d.model).includes(q) ||
@@ -216,21 +318,39 @@ export function InventoryView({
       );
     }
     return list;
-  }, [devices, search, conditionFilter, brandFilter, statusFilter, sortBy]);
+  }, [
+    visibleDevices,
+    debouncedSearch,
+    conditionFilter,
+    brandFilter,
+    statusFilter,
+    storageFilter,
+    parsedMinPrice,
+    parsedMaxPrice,
+    minBatteryFilter,
+    onlyWithImei,
+    onlyLowStock,
+    settings.lowStockThreshold,
+    sortBy,
+  ]);
 
+  // Interface otimista: remove da tela na hora e só restaura se o servidor recusar
   const handleConfirmDelete = async (device: DeviceItem) => {
     if (!profile) return;
+    const modelLabel = formatDeviceModelName(device.model);
     setDeletingId(device.id);
+    setConfirmDeleteId(null);
+    setOptimisticDeletedIds((prev) => (prev.includes(device.id) ? prev : [...prev, device.id]));
     try {
       await deleteDevice(device, {
         uid: profile.uid,
         displayName: profile.displayName,
         role: profile.role,
       });
-      onNotify('success', `${formatDeviceModelName(device.model)} removido do estoque.`);
-      setConfirmDeleteId(null);
+      onNotify('success', `${modelLabel} removido do estoque.`);
     } catch {
-      onNotify('error', 'Não foi possível excluir o aparelho.');
+      setOptimisticDeletedIds((prev) => prev.filter((id) => id !== device.id));
+      onNotify('error', `Não foi possível excluir ${modelLabel}. Ele voltou para a lista.`);
     } finally {
       setDeletingId(null);
     }
@@ -305,6 +425,7 @@ export function InventoryView({
     if (!remaining.some((v) => v.quantity > 0)) return;
     const key = `${entry.device.id}-${entry.color}`;
     setRemovingVariantKey(key);
+    setOptimisticHiddenVariants((prev) => (prev.includes(key) ? prev : [...prev, key]));
     try {
       const nextColor =
         remaining.find((v) => v.quantity > 0)?.color || remaining[0]?.color || entry.device.color;
@@ -329,6 +450,7 @@ export function InventoryView({
       );
       onNotify('success', `Variação ${entry.color} removida de ${entry.model}.`);
     } catch {
+      setOptimisticHiddenVariants((prev) => prev.filter((item) => item !== key));
       onNotify('error', 'Não foi possível remover a variação esgotada.');
     } finally {
       setRemovingVariantKey(null);
@@ -601,14 +723,30 @@ export function InventoryView({
       <div className="space-y-3">
         <div className="flex flex-col sm:flex-row gap-2.5">
           <div className="relative flex-1">
-            <Search className="w-4 h-4 text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            {isSearchPending ? (
+              <Loader2 className="w-4 h-4 text-[#D4AF37] animate-spin absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            ) : (
+              <Search className="w-4 h-4 text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            )}
             <input
+              ref={searchInputRef}
               type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Buscar por modelo, cor, GB ou IMEI..."
-              className="w-full h-11 pl-10 pr-11 rounded-xl bg-[#111114] border border-white/[0.08] text-white placeholder:text-zinc-500 text-base sm:text-sm focus:outline-none focus:border-[#D4AF37]/70 focus:ring-2 focus:ring-[#D4AF37]/15 transition-all"
+              onKeyDown={(e) => {
+                if (e.key === 'Escape' && search) {
+                  e.stopPropagation();
+                  setSearch('');
+                }
+              }}
+              placeholder="Buscar por modelo, cor, GB ou IMEI... (/)"
+              className="w-full h-11 pl-10 pr-20 rounded-xl bg-[#111114] border border-white/[0.08] text-white placeholder:text-zinc-500 text-base sm:text-sm focus:outline-none focus:border-[#D4AF37]/70 focus:ring-2 focus:ring-[#D4AF37]/15 transition-all"
             />
+            {isSearchPending && (
+              <span className="hidden sm:inline text-[11px] text-[#EED06B] absolute right-11 top-1/2 -translate-y-1/2 pointer-events-none">
+                Buscando...
+              </span>
+            )}
             {search && (
               <button
                 type="button"
@@ -621,18 +759,209 @@ export function InventoryView({
             )}
           </div>
 
-          <select
-            aria-label="Ordenar aparelhos"
-            value={sortBy}
-            onChange={(e) => setSortBy(e.target.value as InventorySort)}
-            className="w-full sm:w-44 h-11 px-3.5 rounded-xl bg-[#111114] border border-white/[0.08] text-base sm:text-sm text-zinc-100 focus:outline-none focus:border-[#D4AF37]/70 focus:ring-2 focus:ring-[#D4AF37]/15 shrink-0 transition-all"
-          >
-            <option value="recentes">Mais recentes</option>
-            <option value="menor_preco">Menor preço</option>
-            <option value="maior_preco">Maior preço</option>
-            <option value="modelo">Modelo (A-Z)</option>
-          </select>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setShowAdvancedFilters((prev) => !prev)}
+              aria-expanded={showAdvancedFilters}
+              className={`flex-1 sm:flex-initial h-11 px-3.5 rounded-xl border text-xs sm:text-sm font-medium inline-flex items-center justify-center gap-2 transition-all whitespace-nowrap shrink-0 ${
+                showAdvancedFilters || advancedFilterCount > 0
+                  ? 'bg-[#D4AF37]/[0.12] border-[#D4AF37]/45 text-[#F0D372]'
+                  : 'bg-[#111114] border-white/[0.08] text-zinc-200 hover:border-white/[0.18]'
+              }`}
+            >
+              <SlidersHorizontal className="w-4 h-4 shrink-0" />
+              <span>Filtros</span>
+              {advancedFilterCount > 0 && (
+                <span className="min-w-[20px] h-5 px-1.5 rounded-md bg-[#D4AF37] text-black text-[11px] font-mono-tabular font-bold inline-flex items-center justify-center">
+                  {advancedFilterCount}
+                </span>
+              )}
+            </button>
+
+            <select
+              aria-label="Ordenar aparelhos"
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as InventorySort)}
+              className="flex-1 sm:flex-initial sm:w-44 h-11 px-3.5 rounded-xl bg-[#111114] border border-white/[0.08] text-base sm:text-sm text-zinc-100 focus:outline-none focus:border-[#D4AF37]/70 focus:ring-2 focus:ring-[#D4AF37]/15 shrink-0 transition-all"
+            >
+              <option value="recentes">Mais recentes</option>
+              <option value="menor_preco">Menor preço</option>
+              <option value="maior_preco">Maior preço</option>
+              <option value="modelo">Modelo (A-Z)</option>
+            </select>
+          </div>
         </div>
+
+        {showAdvancedFilters && (
+          <div className="rounded-2xl bg-[#111114] border border-white/[0.09] p-4 sm:p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-white/[0.06]">
+              <div>
+                <h2 className="font-display text-sm font-semibold text-white">Filtros avançados</h2>
+                <p className="text-[11px] text-zinc-400">
+                  Combine preço, memória, bateria e estoque para achar rápido (tecla F).
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={restoreDefaultFilters}
+                  className="h-8 px-2.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.09] text-zinc-300 hover:text-white text-xs font-medium inline-flex items-center gap-1.5 transition-all"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>Padrão</span>
+                </button>
+                {hasAnyActiveFilter && (
+                  <button
+                    type="button"
+                    onClick={clearAllFilters}
+                    className="h-8 px-2.5 rounded-lg bg-red-500/[0.1] hover:bg-red-500/[0.18] text-red-200 text-xs font-medium transition-all"
+                  >
+                    Limpar tudo
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              {/* Faixa de preço */}
+              <div className="space-y-1.5 sm:col-span-2 lg:col-span-1">
+                <span className="block text-xs font-medium text-zinc-300">Faixa de preço (R$)</span>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    value={minPriceFilter}
+                    onChange={(e) => setMinPriceFilter(e.target.value)}
+                    placeholder="Mínimo"
+                    aria-label="Preço mínimo"
+                    className="w-full h-10 px-3 rounded-xl bg-[#09090B] border border-white/[0.09] text-white placeholder:text-zinc-500 text-xs font-mono-tabular focus:outline-none focus:border-[#D4AF37]"
+                  />
+                  <span className="text-zinc-500 text-xs">–</span>
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    value={maxPriceFilter}
+                    onChange={(e) => setMaxPriceFilter(e.target.value)}
+                    placeholder="Máximo"
+                    aria-label="Preço máximo"
+                    className="w-full h-10 px-3 rounded-xl bg-[#09090B] border border-white/[0.09] text-white placeholder:text-zinc-500 text-xs font-mono-tabular focus:outline-none focus:border-[#D4AF37]"
+                  />
+                </div>
+                {hasInvalidPriceRange && (
+                  <p className="text-[11px] text-red-300">
+                    O valor mínimo é maior que o máximo.
+                  </p>
+                )}
+                <div className="flex flex-wrap gap-1 pt-0.5">
+                  {[
+                    { label: 'Até 2,5k', min: '', max: '2500' },
+                    { label: '2,5k–5k', min: '2500', max: '5000' },
+                    { label: '5k+', min: '5000', max: '' },
+                  ].map((preset) => (
+                    <button
+                      key={preset.label}
+                      type="button"
+                      onClick={() => {
+                        setMinPriceFilter(preset.min);
+                        setMaxPriceFilter(preset.max);
+                      }}
+                      className="h-7 px-2 rounded-md bg-white/[0.04] hover:bg-white/[0.1] text-[11px] font-mono-tabular text-zinc-300 hover:text-white transition-colors"
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Capacidade */}
+              <div className="space-y-1.5">
+                <span className="block text-xs font-medium text-zinc-300">Memória interna</span>
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setStorageFilter('todos')}
+                    className={`h-8 px-2.5 rounded-lg text-xs font-medium ring-1 ring-inset transition-all ${
+                      storageFilter === 'todos'
+                        ? 'bg-[#D4AF37]/[0.16] text-[#F0D372] ring-[#D4AF37]/40'
+                        : 'bg-[#09090B] text-zinc-400 ring-white/[0.08] hover:text-white'
+                    }`}
+                  >
+                    Todas
+                  </button>
+                  {SCHEMA_LIMITS.STORAGE_OPTIONS.map((gb) => (
+                    <button
+                      key={gb}
+                      type="button"
+                      onClick={() => setStorageFilter((prev) => (prev === gb ? 'todos' : gb))}
+                      className={`h-8 px-2.5 rounded-lg text-xs font-mono-tabular font-medium ring-1 ring-inset transition-all ${
+                        storageFilter === gb
+                          ? 'bg-[#D4AF37]/[0.16] text-[#F0D372] ring-[#D4AF37]/40'
+                          : 'bg-[#09090B] text-zinc-400 ring-white/[0.08] hover:text-white'
+                      }`}
+                    >
+                      {formatStorage(gb)}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Bateria mínima */}
+              <div className="space-y-1.5">
+                <span className="block text-xs font-medium text-zinc-300">Bateria mínima</span>
+                <div className="flex flex-wrap gap-1.5">
+                  {[0, 80, 85, 90, 95].map((pct) => (
+                    <button
+                      key={pct}
+                      type="button"
+                      onClick={() => setMinBatteryFilter(pct)}
+                      className={`h-8 px-2.5 rounded-lg text-xs font-mono-tabular font-medium ring-1 ring-inset transition-all ${
+                        minBatteryFilter === pct
+                          ? 'bg-[#D4AF37]/[0.16] text-[#F0D372] ring-[#D4AF37]/40'
+                          : 'bg-[#09090B] text-zinc-400 ring-white/[0.08] hover:text-white'
+                      }`}
+                    >
+                      {pct === 0 ? 'Qualquer' : `${pct}%+`}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Extras */}
+              <div className="space-y-2">
+                <span className="block text-xs font-medium text-zinc-300">Critérios rápidos</span>
+                <div className="flex flex-col gap-2">
+                  <button
+                    type="button"
+                    aria-pressed={onlyWithImei}
+                    onClick={() => setOnlyWithImei((v) => !v)}
+                    className={`h-9 px-3 rounded-xl text-xs font-medium ring-1 ring-inset flex items-center justify-between transition-all ${
+                      onlyWithImei
+                        ? 'bg-[#D4AF37]/[0.14] text-[#F0D372] ring-[#D4AF37]/40'
+                        : 'bg-[#09090B] text-zinc-300 ring-white/[0.08] hover:text-white'
+                    }`}
+                  >
+                    <span>Somente com IMEI</span>
+                    {onlyWithImei && <Check className="w-3.5 h-3.5" />}
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={onlyLowStock}
+                    onClick={() => setOnlyLowStock((v) => !v)}
+                    className={`h-9 px-3 rounded-xl text-xs font-medium ring-1 ring-inset flex items-center justify-between transition-all ${
+                      onlyLowStock
+                        ? 'bg-amber-500/[0.14] text-amber-200 ring-amber-500/40'
+                        : 'bg-[#09090B] text-zinc-300 ring-white/[0.08] hover:text-white'
+                    }`}
+                  >
+                    <span>Somente estoque baixo</span>
+                    {onlyLowStock && <Check className="w-3.5 h-3.5" />}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
 
         <div className="flex flex-col lg:flex-row gap-2.5 lg:items-center lg:justify-between">
           <div className="grid grid-cols-3 gap-1 p-1 bg-[#111114] border border-white/[0.07] rounded-xl lg:w-auto shrink-0">
@@ -717,44 +1046,69 @@ export function InventoryView({
         </div>
       </div>
 
-      {/* Loading Skeleton */}
+      {/* Active Filter Summary */}
+      {!loading && hasAnyActiveFilter && (
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-400">
+          <span>
+            Mostrando <strong className="text-white font-mono-tabular">{filteredDevices.length}</strong>{' '}
+            {filteredDevices.length === 1 ? 'resultado' : 'resultados'} com os filtros atuais
+          </span>
+          <button
+            type="button"
+            onClick={clearAllFilters}
+            className="text-[#EED06B] hover:text-[#F5DC87] font-medium underline underline-offset-4 transition-colors"
+          >
+            Limpar filtros
+          </button>
+        </div>
+      )}
+
+      {/* Loading Skeleton + Espera com prazo */}
       {loading ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-3 gap-3.5 sm:gap-4">
-          {[1, 2, 3].map((n) => (
-            <div
-              key={n}
-              className="h-44 bg-[#111114] border border-white/[0.07] rounded-2xl p-4 sm:p-5 animate-pulse"
-            />
-          ))}
+        <div className="space-y-4">
+          <BoundedWaitBanner
+            isSlow={boundedWait.isSlow}
+            isTimedOut={boundedWait.isTimedOut}
+            elapsedSec={boundedWait.elapsedSec}
+            onRetry={
+              onRetryLoad
+                ? () => {
+                    boundedWait.resetWait();
+                    onRetryLoad();
+                  }
+                : undefined
+            }
+          />
+          <InventorySkeleton count={6} />
         </div>
       ) : filteredDevices.length === 0 ? (
-        <div className="bg-[#121216] border border-[#26262E] rounded-2xl p-8 text-center space-y-3">
-          <div className="w-11 h-11 rounded-2xl bg-[#1A1A20] text-[#D4AF37] flex items-center justify-center mx-auto">
-            <Smartphone className="w-5 h-5" />
-          </div>
-          <div className="space-y-1">
-            <p className="font-display font-semibold text-white text-base">
-              Nenhum aparelho encontrado
-            </p>
-            <p className="text-xs sm:text-sm text-zinc-400 max-w-sm mx-auto">
-              {devices.length === 0
-                ? isAdmin
-                  ? 'O estoque ainda está vazio. Cadastre o primeiro aparelho lacrado ou seminovo.'
-                  : 'O estoque ainda está vazio.'
-                : 'Ajuste os filtros ou a busca para visualizar outros aparelhos.'}
-            </p>
-          </div>
-          {isAdmin && devices.length === 0 && (
-            <button
-              type="button"
-              onClick={onAddDevice}
-              className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#D4AF37] hover:bg-[#E5C158] text-black font-semibold text-sm inline-flex items-center gap-2 transition-colors"
-            >
-              <Plus className="w-4 h-4" />
-              Cadastrar Primeiro Aparelho
-            </button>
-          )}
-        </div>
+        <EmptyStateCard
+          icon={Smartphone}
+          title={
+            visibleDevices.length === 0
+              ? 'Seu estoque ainda está vazio'
+              : 'Nenhum aparelho combina com a busca'
+          }
+          description={
+            visibleDevices.length === 0
+              ? isAdmin
+                ? 'Cadastre o primeiro aparelho lacrado ou seminovo para liberar vendas, reservas, etiquetas e simulações.'
+                : 'Assim que um administrador cadastrar aparelhos no estoque, eles aparecerão aqui.'
+              : 'Tente remover algum filtro avançado, trocar a aba de status ou buscar por outro termo.'
+          }
+          secondaryAction={
+            visibleDevices.length > 0 && hasAnyActiveFilter
+              ? { label: 'Limpar filtros', onClick: clearAllFilters }
+              : undefined
+          }
+          primaryAction={
+            isAdmin && visibleDevices.length === 0
+              ? { label: 'Cadastrar Primeiro Aparelho', onClick: onAddDevice }
+              : hasAnyActiveFilter
+                ? { label: 'Restaurar padrão', onClick: restoreDefaultFilters }
+                : undefined
+          }
+        />
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-3 gap-3.5 sm:gap-4">
           {filteredDevices.map((device) => {

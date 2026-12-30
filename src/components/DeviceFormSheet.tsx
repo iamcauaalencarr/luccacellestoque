@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Minus, Plus, ScanLine, Trash2, X } from 'lucide-react';
+import { Loader2, Minus, Plus, ScanLine, Trash2, X } from 'lucide-react';
 import {
   type ColorVariant,
   type DeviceCondition,
@@ -18,9 +18,43 @@ import {
   isAppleModel,
   parseBRLInput,
 } from '../utils/formatters';
+import {
+  getImeiHint,
+  normalizeLenientImei,
+  normalizeSmartModelInput,
+  parseLenientBRL,
+  parseLenientPercent,
+} from '../utils/postel';
+import {
+  clearDraft,
+  readDraft,
+  useBeforeUnloadGuard,
+  useLaborSteps,
+  writeDraft,
+} from '../hooks/useUx';
+import { DraftRestoreBanner, DraftSavedLabel, InlineFeedback } from './UxPrimitives';
 import { DeviceThumbnail } from './DeviceThumbnail';
 import { getAppleColorHex, getAppleModelColorSuggestions } from '../utils/appleImages';
 import { BarcodeScannerSheet } from './BarcodeScannerSheet';
+
+const DEVICE_SAVE_STEPS = [
+  'Validando informações...',
+  'Gravando no estoque...',
+  'Registrando auditoria...',
+] as const;
+
+interface DeviceDraftPayload {
+  deviceCategory: 'iphone' | 'android';
+  model: string;
+  storageGb: number;
+  condition: DeviceCondition;
+  batteryHealth: string;
+  color: string;
+  colorVariants: ColorVariant[];
+  price: string;
+  imei: string;
+  notes: string;
+}
 
 interface DeviceFormSheetProps {
   open: boolean;
@@ -98,6 +132,20 @@ export function DeviceFormSheet({
   const [saving, setSaving] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [initialSnapshot, setInitialSnapshot] = useState('');
+  const [draftSavedAt, setDraftSavedAt] = useState<number | null>(null);
+  const [pendingDraft, setPendingDraft] = useState<{ data: DeviceDraftPayload; savedAt: number } | null>(null);
+  const [touched, setTouched] = useState<Record<string, boolean>>({});
+  const { currentStep: savingStep } = useLaborSteps(saving, DEVICE_SAVE_STEPS, 450);
+
+  const draftKey = editingDevice
+    ? `luccacell_draft_device_edit_${editingDevice.id}`
+    : duplicateFrom
+      ? `luccacell_draft_device_dup_${duplicateFrom.id}`
+      : 'luccacell_draft_device_new';
+
+  const markTouched = (field: string) => {
+    setTouched((prev) => (prev[field] ? prev : { ...prev, [field]: true }));
+  };
 
   const buildSnapshot = (
     cat: 'iphone' | 'android',
@@ -160,7 +208,15 @@ export function DeviceFormSheet({
       setInitialSnapshot(buildSnapshot('iphone', '', settings.defaultStorageGb, cond, bat, '', variants, '', '', ''));
     }
     setConfirmDiscard(false);
-  }, [open, editingDevice, duplicateFrom, settings.defaultCondition, settings.defaultStorageGb]);
+    setTouched({});
+    setDraftSavedAt(null);
+    const saved = readDraft<DeviceDraftPayload>(draftKey);
+    if (saved) {
+      setPendingDraft(saved);
+    } else {
+      setPendingDraft(null);
+    }
+  }, [open, editingDevice, duplicateFrom, settings.defaultCondition, settings.defaultStorageGb, draftKey]);
 
   const currentSnapshot = buildSnapshot(
     deviceCategory,
@@ -175,6 +231,67 @@ export function DeviceFormSheet({
     notes
   );
   const isDirty = open && initialSnapshot !== '' && currentSnapshot !== initialSnapshot;
+
+  useBeforeUnloadGuard(isDirty && !saving);
+
+  // Sair sem perder os dados: salva rascunho automaticamente após 450ms sem digitar
+  useEffect(() => {
+    if (!open || !isDirty || saving) return;
+    const timer = window.setTimeout(() => {
+      const savedAt = writeDraft<DeviceDraftPayload>(draftKey, {
+        deviceCategory,
+        model,
+        storageGb,
+        condition,
+        batteryHealth,
+        color,
+        colorVariants,
+        price,
+        imei,
+        notes,
+      });
+      if (savedAt) setDraftSavedAt(savedAt);
+    }, 450);
+    return () => window.clearTimeout(timer);
+  }, [
+    open,
+    isDirty,
+    saving,
+    draftKey,
+    deviceCategory,
+    model,
+    storageGb,
+    condition,
+    batteryHealth,
+    color,
+    colorVariants,
+    price,
+    imei,
+    notes,
+  ]);
+
+  const handleRestoreDraft = () => {
+    if (!pendingDraft) return;
+    const d = pendingDraft.data;
+    setDeviceCategory(d.deviceCategory);
+    setModel(d.model);
+    setStorageGb(d.storageGb);
+    setCondition(d.condition);
+    setBatteryHealth(d.batteryHealth);
+    setColor(d.color);
+    setColorVariants(d.colorVariants?.length ? d.colorVariants : [{ color: '', quantity: 1 }]);
+    setPrice(d.price);
+    setImei(d.imei);
+    setNotes(d.notes);
+    setDraftSavedAt(pendingDraft.savedAt);
+    setPendingDraft(null);
+  };
+
+  const handleDiscardSavedDraft = () => {
+    clearDraft(draftKey);
+    setPendingDraft(null);
+    setDraftSavedAt(null);
+  };
 
   const requestClose = () => {
     if (saving) return;
@@ -202,6 +319,37 @@ export function DeviceFormSheet({
   }, [open, saving, isDirty, scannerOpen, onClose]);
 
   if (!open || !profile) return null;
+
+  // Validação na hora (inline)
+  const normalizedModelPreview = normalizeSmartModelInput(model);
+  const modelError =
+    (touched.model || model.length > 0) && normalizedModelPreview.length < SCHEMA_LIMITS.MODEL_MIN
+      ? 'Informe o modelo do aparelho (mínimo 2 caracteres).'
+      : null;
+
+  const parsedPriceLive = price.trim() ? parseLenientBRL(price) : Number.NaN;
+  const priceError =
+    (touched.price || price.trim().length > 0) &&
+    (!Number.isFinite(parsedPriceLive) || parsedPriceLive <= 0)
+      ? 'Digite um valor válido em reais (ex: 4.500 ou 4500,50).'
+      : null;
+
+  const parsedBatteryLive = condition === 'lacrado' ? 100 : parseLenientPercent(batteryHealth);
+  const batteryError =
+    condition === 'seminovo' &&
+    (touched.battery || batteryHealth.trim().length > 0) &&
+    (!Number.isInteger(parsedBatteryLive) || parsedBatteryLive < 1 || parsedBatteryLive > 100)
+      ? 'A bateria precisa ser um número entre 1% e 100%.'
+      : null;
+
+  const colorError =
+    condition === 'seminovo' &&
+    (touched.color || color.trim().length > 0) &&
+    color.trim().length < SCHEMA_LIMITS.COLOR_MIN
+      ? 'Informe a cor do aparelho (mínimo 2 caracteres).'
+      : null;
+
+  const imeiHint = getImeiHint(imei);
 
   const handleCategoryChange = (nextCategory: 'iphone' | 'android') => {
     setDeviceCategory(nextCategory);
@@ -294,9 +442,10 @@ export function DeviceFormSheet({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const trimmedModel = formatDeviceModelName(model);
-    const parsedPrice = parseBRLInput(price);
-    const parsedBattery = condition === 'lacrado' ? 100 : Number(batteryHealth);
+    setTouched({ model: true, price: true, battery: true, color: true });
+    const trimmedModel = normalizeSmartModelInput(model);
+    const parsedPrice = parseLenientBRL(price);
+    const parsedBattery = condition === 'lacrado' ? 100 : parseLenientPercent(batteryHealth);
 
     if (trimmedModel.length < SCHEMA_LIMITS.MODEL_MIN) {
       onError('Informe o modelo do aparelho (mínimo 2 caracteres).');
@@ -363,6 +512,7 @@ export function DeviceFormSheet({
           displayName: profile.displayName,
           role: profile.role,
         });
+        clearDraft(draftKey);
         onSuccess('Aparelho atualizado no estoque.');
       } else {
         await createDevice(payload, {
@@ -370,6 +520,7 @@ export function DeviceFormSheet({
           displayName: profile.displayName,
           role: profile.role,
         });
+        clearDraft(draftKey);
         onSuccess('Aparelho cadastrado no estoque.');
       }
       onClose();
@@ -394,13 +545,16 @@ export function DeviceFormSheet({
         <div className="sm:hidden w-10 h-1.5 bg-zinc-700 rounded-full mx-auto mt-3 shrink-0" />
 
         <div className="flex items-center justify-between px-4 sm:px-5 py-3.5 border-b border-[#26262E] shrink-0">
-          <h2 id="device-sheet-title" className="font-display text-lg font-bold text-white">
-            {editingDevice
-              ? 'Editar Aparelho'
-              : duplicateFrom
-                ? 'Duplicar Aparelho'
-                : 'Cadastrar Aparelho'}
-          </h2>
+          <div className="min-w-0">
+            <h2 id="device-sheet-title" className="font-display text-lg font-bold text-white leading-tight">
+              {editingDevice
+                ? 'Editar Aparelho'
+                : duplicateFrom
+                  ? 'Duplicar Aparelho'
+                  : 'Cadastrar Aparelho'}
+            </h2>
+            {draftSavedAt && <DraftSavedLabel savedAt={draftSavedAt} />}
+          </div>
           <button
             type="button"
             onClick={requestClose}
@@ -413,6 +567,13 @@ export function DeviceFormSheet({
 
         <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0">
           <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 sm:px-5 py-4 space-y-4">
+            {pendingDraft && (
+              <DraftRestoreBanner
+                savedAt={pendingDraft.savedAt}
+                onRestore={handleRestoreDraft}
+                onDiscard={handleDiscardSavedDraft}
+              />
+            )}
             {/* Categoria: iPhone ou Android */}
             <div className="space-y-1.5">
               <span className="block text-xs font-medium text-zinc-400">Categoria</span>
@@ -492,17 +653,33 @@ export function DeviceFormSheet({
                   autoCapitalize="words"
                   maxLength={SCHEMA_LIMITS.MODEL_MAX}
                   value={model}
+                  aria-invalid={Boolean(modelError)}
                   onChange={(e) => setModel(e.target.value)}
-                  onBlur={() => setModel((prev) => formatDeviceModelName(prev))}
+                  onBlur={() => {
+                    markTouched('model');
+                    setModel((prev) => normalizeSmartModelInput(prev));
+                  }}
                   placeholder={
                     deviceCategory === 'android'
-                      ? 'Ex: Samsung Galaxy S24 Ultra'
-                      : 'Ex: iPhone 15 Pro Max'
+                      ? 'Ex: Samsung Galaxy S24 Ultra ou s24u'
+                      : 'Ex: iPhone 15 Pro Max ou ip15pm'
                   }
-                  className="flex-1 min-w-0 min-h-[48px] px-3.5 rounded-xl bg-[#09090B] border border-[#26262E] text-white placeholder:text-zinc-600 text-base sm:text-sm focus:outline-none focus:border-[#D4AF37]"
+                  className={`flex-1 min-w-0 min-h-[48px] px-3.5 rounded-xl bg-[#09090B] border text-white placeholder:text-zinc-600 text-base sm:text-sm focus:outline-none transition-colors ${
+                    modelError
+                      ? 'border-red-500/70 focus:border-red-400'
+                      : 'border-[#26262E] focus:border-[#D4AF37]'
+                  }`}
                   required
                 />
               </div>
+              <InlineFeedback
+                error={modelError}
+                hint={
+                  !model && !modelError
+                    ? 'Atalhos aceitos: "ip15pm", "s24u", "rn13".'
+                    : null
+                }
+              />
               {!editingDevice && (
                 <div className="flex flex-wrap gap-1.5">
                   {(deviceCategory === 'android' ? QUICK_ANDROID_MODELS : QUICK_IPHONE_MODELS).map(
@@ -671,16 +848,28 @@ export function DeviceFormSheet({
                     </label>
                     <input
                       id="device-battery"
-                      type="number"
+                      type="text"
                       inputMode="numeric"
-                      min={1}
-                      max={100}
                       value={batteryHealth}
+                      aria-invalid={Boolean(batteryError)}
                       onWheel={(e) => e.currentTarget.blur()}
                       onChange={(e) => setBatteryHealth(e.target.value)}
-                      className="w-full min-h-[48px] px-3.5 rounded-xl bg-[#09090B] border border-[#26262E] text-white font-mono-tabular text-base sm:text-sm focus:outline-none focus:border-[#D4AF37]"
+                      onBlur={() => {
+                        markTouched('battery');
+                        const parsed = parseLenientPercent(batteryHealth);
+                        if (Number.isFinite(parsed)) {
+                          setBatteryHealth(String(Math.max(1, Math.min(100, parsed))));
+                        }
+                      }}
+                      placeholder="Ex: 92%"
+                      className={`w-full min-h-[48px] px-3.5 rounded-xl bg-[#09090B] border text-white font-mono-tabular text-base sm:text-sm focus:outline-none transition-colors ${
+                        batteryError
+                          ? 'border-red-500/70 focus:border-red-400'
+                          : 'border-[#26262E] focus:border-[#D4AF37]'
+                      }`}
                       required
                     />
+                    <InlineFeedback error={batteryError} />
                   </div>
 
                   <div className="space-y-1.5">
@@ -693,12 +882,21 @@ export function DeviceFormSheet({
                       autoCapitalize="words"
                       maxLength={SCHEMA_LIMITS.COLOR_MAX}
                       value={color}
+                      aria-invalid={Boolean(colorError)}
                       onChange={(e) => setColor(e.target.value)}
-                      onBlur={() => setColor((prev) => formatTitleName(prev))}
+                      onBlur={() => {
+                        markTouched('color');
+                        setColor((prev) => formatTitleName(prev));
+                      }}
                       placeholder="Ex: Verde, Titânio Preto"
-                      className="w-full min-h-[48px] px-3.5 rounded-xl bg-[#09090B] border border-[#26262E] text-white placeholder:text-zinc-600 text-base sm:text-sm focus:outline-none focus:border-[#D4AF37]"
+                      className={`w-full min-h-[48px] px-3.5 rounded-xl bg-[#09090B] border text-white placeholder:text-zinc-600 text-base sm:text-sm focus:outline-none transition-colors ${
+                        colorError
+                          ? 'border-red-500/70 focus:border-red-400'
+                          : 'border-[#26262E] focus:border-[#D4AF37]'
+                      }`}
                       required
                     />
+                    <InlineFeedback error={colorError} />
                   </div>
                 </div>
 
@@ -745,10 +943,27 @@ export function DeviceFormSheet({
                 type="text"
                 inputMode="decimal"
                 value={price}
+                aria-invalid={Boolean(priceError)}
                 onChange={(e) => setPrice(e.target.value)}
-                placeholder="Ex: 5.890,00"
-                className="w-full min-h-[48px] px-3.5 rounded-xl bg-[#09090B] border border-[#26262E] text-white font-mono-tabular placeholder:text-zinc-600 text-base sm:text-sm focus:outline-none focus:border-[#D4AF37]"
+                onBlur={() => markTouched('price')}
+                placeholder="Ex: 5.890,00 ou R$ 5890"
+                className={`w-full min-h-[48px] px-3.5 rounded-xl bg-[#09090B] border text-white font-mono-tabular placeholder:text-zinc-600 text-base sm:text-sm focus:outline-none transition-colors ${
+                  priceError
+                    ? 'border-red-500/70 focus:border-red-400'
+                    : 'border-[#26262E] focus:border-[#D4AF37]'
+                }`}
                 required
+              />
+              <InlineFeedback
+                error={priceError}
+                valid={
+                  !priceError && Number.isFinite(parsedPriceLive) && parsedPriceLive > 0
+                    ? `Valor interpretado: R$ ${parsedPriceLive.toLocaleString('pt-BR', {
+                        minimumFractionDigits: 2,
+                        maximumFractionDigits: 2,
+                      })}`
+                    : null
+                }
               />
             </div>
 
@@ -764,7 +979,7 @@ export function DeviceFormSheet({
                   maxLength={SCHEMA_LIMITS.IMEI_MAX}
                   value={imei}
                   onChange={(e) => setImei(e.target.value)}
-                  onBlur={() => setImei((v) => formatImei(v))}
+                  onBlur={() => setImei((v) => normalizeLenientImei(v))}
                   placeholder="Ex: 356985114829012"
                   className="flex-1 min-w-0 min-h-[48px] px-3.5 rounded-xl bg-[#09090B] border border-[#26262E] text-white font-mono-tabular uppercase placeholder:text-zinc-600 text-base sm:text-sm focus:outline-none focus:border-[#D4AF37]"
                 />
@@ -778,6 +993,10 @@ export function DeviceFormSheet({
                   <span>Ler código</span>
                 </button>
               </div>
+              <InlineFeedback
+                hint={imeiHint.status === 'warn' ? imeiHint.message : null}
+                valid={imeiHint.status === 'ok' ? imeiHint.message : null}
+              />
             </div>
 
             {/* Observações */}
@@ -800,7 +1019,7 @@ export function DeviceFormSheet({
           {confirmDiscard ? (
             <div className="px-4 sm:px-5 py-3.5 pb-safe border-t border-amber-500/40 bg-[#1B160C] flex flex-wrap items-center justify-between gap-2 shrink-0">
               <span className="text-xs font-medium text-amber-200">
-                Descartar alterações não salvas?
+                Sair e descartar alterações não salvas?
               </span>
               <div className="flex items-center gap-2 shrink-0">
                 <button
@@ -813,6 +1032,17 @@ export function DeviceFormSheet({
                 <button
                   type="button"
                   onClick={onClose}
+                  className="min-h-[42px] px-3.5 rounded-xl bg-[#D4AF37]/20 hover:bg-[#D4AF37]/30 text-[#F0D372] font-semibold text-xs"
+                >
+                  Salvar rascunho e sair
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    clearDraft(draftKey);
+                    setDraftSavedAt(null);
+                    onClose();
+                  }}
                   className="min-h-[42px] px-3.5 rounded-xl bg-red-600 hover:bg-red-500 text-white font-semibold text-xs"
                 >
                   Descartar
@@ -831,13 +1061,18 @@ export function DeviceFormSheet({
               <button
                 type="submit"
                 disabled={saving}
-                className="flex-[1.5] min-h-[48px] px-4 rounded-xl bg-[#D4AF37] hover:bg-[#E5C158] disabled:opacity-60 text-black font-semibold text-sm transition-colors"
+                className="flex-[1.5] min-h-[48px] px-4 rounded-xl bg-[#D4AF37] hover:bg-[#E5C158] disabled:opacity-80 text-black font-semibold text-sm transition-all inline-flex items-center justify-center gap-2"
               >
-                {saving
-                  ? 'Salvando...'
-                  : editingDevice
-                    ? 'Salvar Alterações'
-                    : 'Adicionar ao Estoque'}
+                {saving ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                    <span className="truncate">{savingStep}</span>
+                  </>
+                ) : editingDevice ? (
+                  'Salvar Alterações'
+                ) : (
+                  'Adicionar ao Estoque'
+                )}
               </button>
             </div>
           )}

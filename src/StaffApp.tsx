@@ -1,12 +1,15 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BarChart3,
   Calculator,
   CheckCircle2,
   History,
   Info,
+  Keyboard,
   LogOut,
   MoreHorizontal,
+  Plus,
+  Search,
   Settings,
   Smartphone,
   Users,
@@ -14,6 +17,13 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
+import { useBoundedWait } from './hooks/useUx';
+import {
+  BoundedWaitBanner,
+  CommandPalette,
+  type CommandPaletteAction,
+  ShortcutsModal,
+} from './components/UxPrimitives';
 import { collection, doc, limit, onSnapshot, orderBy, query, where } from 'firebase/firestore';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { db, logFirestoreError, OperationType } from './firebase';
@@ -102,6 +112,15 @@ function MainShell() {
   const [selectedRepairId, setSelectedRepairId] = useState<string | null>(null);
   const [oneTimeShare, setOneTimeShare] = useState<OneTimeSharePayload | null>(null);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [retryDataTick, setRetryDataTick] = useState(0);
+  const [inventoryFilterSignal, setInventoryFilterSignal] = useState(0);
+  const [repairsFilterSignal, setRepairsFilterSignal] = useState(0);
+  const inventorySearchRef = useRef<HTMLInputElement | null>(null);
+  const repairsSearchRef = useRef<HTMLInputElement | null>(null);
+  const auditSearchRef = useRef<HTMLInputElement | null>(null);
+  const authWait = useBoundedWait(!authReady, 4500, 10000);
 
   const [deviceSheetOpen, setDeviceSheetOpen] = useState(false);
   const [editingDevice, setEditingDevice] = useState<DeviceItem | null>(null);
@@ -299,7 +318,241 @@ function MainShell() {
       unsubSettings();
       if (unsubAudit) unsubAudit();
     };
-  }, [isStaffReady, profile, isAdmin, devicesLimit, salesLimit, repairsLimit]);
+  }, [isStaffReady, profile, isAdmin, devicesLimit, salesLimit, repairsLimit, retryDataTick]);
+
+  // Atalhos de teclado globais (Ctrl+K, ?, 1-6, /, F, N, S)
+  const hasBlockingSheetOpen =
+    deviceSheetOpen ||
+    repairFormOpen ||
+    Boolean(sellingDevice) ||
+    Boolean(reservingDevice) ||
+    Boolean(labelDevice) ||
+    batchLabelsOpen ||
+    Boolean(warrantyTarget) ||
+    Boolean(repairWarrantyTarget) ||
+    simulatorOpen ||
+    quoteImageOpen ||
+    Boolean(selectedRepairId) ||
+    Boolean(oneTimeShare) ||
+    needsGoogleUsernameSetup;
+
+  useEffect(() => {
+    if (!isStaffReady) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isEditable =
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement ||
+        target instanceof HTMLSelectElement ||
+        Boolean(target?.isContentEditable);
+
+      // Ctrl+K / Cmd+K sempre abre a paleta
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setShortcutsOpen(false);
+        setPaletteOpen((prev) => !prev);
+        return;
+      }
+
+      if (e.key === 'Escape') {
+        if (paletteOpen) {
+          setPaletteOpen(false);
+          return;
+        }
+        if (shortcutsOpen) {
+          setShortcutsOpen(false);
+          return;
+        }
+        if (moreMenuOpen) {
+          setMoreMenuOpen(false);
+          return;
+        }
+      }
+
+      if (isEditable || e.ctrlKey || e.metaKey || e.altKey || hasBlockingSheetOpen || paletteOpen) {
+        return;
+      }
+
+      const key = e.key.toLowerCase();
+      if (key === '?') {
+        e.preventDefault();
+        setShortcutsOpen((prev) => !prev);
+      } else if (key === '1') {
+        e.preventDefault();
+        setActiveTab('estoque');
+      } else if (key === '2') {
+        e.preventDefault();
+        setActiveTab('reparos');
+      } else if (key === '3') {
+        e.preventDefault();
+        setActiveTab('relatorios');
+      } else if (key === '4' && isAdmin) {
+        e.preventDefault();
+        setActiveTab('equipe');
+      } else if (key === '5' && isAdmin) {
+        e.preventDefault();
+        setActiveTab('auditoria');
+      } else if (key === '6') {
+        e.preventDefault();
+        setActiveTab('config');
+      } else if (key === '/') {
+        e.preventDefault();
+        if (activeTab === 'estoque') inventorySearchRef.current?.focus();
+        else if (activeTab === 'reparos') repairsSearchRef.current?.focus();
+        else if (activeTab === 'auditoria') auditSearchRef.current?.focus();
+        else setPaletteOpen(true);
+      } else if (key === 'f') {
+        if (activeTab === 'estoque') {
+          e.preventDefault();
+          setInventoryFilterSignal((s) => s + 1);
+        } else if (activeTab === 'reparos') {
+          e.preventDefault();
+          setRepairsFilterSignal((s) => s + 1);
+        }
+      } else if (key === 'n') {
+        if (activeTab === 'estoque' && isAdmin) {
+          e.preventDefault();
+          setEditingDevice(null);
+          setDuplicateDevice(null);
+          setDeviceSheetOpen(true);
+        } else if (activeTab === 'reparos') {
+          e.preventDefault();
+          setEditingRepair(null);
+          setRepairFormOpen(true);
+        }
+      } else if (key === 's') {
+        e.preventDefault();
+        setSimulatorDevice(null);
+        setSimulatorOpen(true);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    isStaffReady,
+    isAdmin,
+    activeTab,
+    hasBlockingSheetOpen,
+    paletteOpen,
+    shortcutsOpen,
+    moreMenuOpen,
+  ]);
+
+  const commandActions = useMemo<CommandPaletteAction[]>(() => {
+    const list: CommandPaletteAction[] = [
+      {
+        id: 'go-estoque',
+        label: 'Ir para Estoque',
+        section: 'Navegação',
+        shortcut: '1',
+        keywords: 'aparelhos celulares inventario',
+        icon: Smartphone,
+        onSelect: () => setActiveTab('estoque'),
+      },
+      {
+        id: 'go-reparos',
+        label: 'Ir para Reparos & OS',
+        section: 'Navegação',
+        shortcut: '2',
+        keywords: 'assistencia ordem servico conserto',
+        icon: Wrench,
+        onSelect: () => setActiveTab('reparos'),
+      },
+      {
+        id: 'go-relatorios',
+        label: 'Ir para Relatórios & Clientes',
+        section: 'Navegação',
+        shortcut: '3',
+        keywords: 'vendas csv garantias faturamento',
+        icon: BarChart3,
+        onSelect: () => setActiveTab('relatorios'),
+      },
+      ...(isAdmin
+        ? [
+            {
+              id: 'go-equipe',
+              label: 'Ir para Equipe & Acessos',
+              section: 'Navegação',
+              shortcut: '4',
+              keywords: 'usuarios vendedores admin',
+              icon: Users,
+              onSelect: () => setActiveTab('equipe'),
+            },
+            {
+              id: 'go-auditoria',
+              label: 'Ir para Log de Auditoria',
+              section: 'Navegação',
+              shortcut: '5',
+              keywords: 'historico logs eventos',
+              icon: History,
+              onSelect: () => setActiveTab('auditoria'),
+            },
+          ]
+        : []),
+      {
+        id: 'go-config',
+        label: 'Ir para Configurações',
+        section: 'Navegação',
+        shortcut: '6',
+        keywords: 'preferencias taxas loja',
+        icon: Settings,
+        onSelect: () => setActiveTab('config'),
+      },
+      ...(isAdmin
+        ? [
+            {
+              id: 'new-device',
+              label: 'Cadastrar novo aparelho',
+              section: 'Ação rápida',
+              shortcut: 'N',
+              keywords: 'adicionar iphone android estoque',
+              icon: Plus,
+              onSelect: () => {
+                setActiveTab('estoque');
+                setEditingDevice(null);
+                setDuplicateDevice(null);
+                setDeviceSheetOpen(true);
+              },
+            },
+          ]
+        : []),
+      {
+        id: 'new-repair',
+        label: 'Abrir nova Ordem de Serviço (OS)',
+        section: 'Ação rápida',
+        shortcut: 'N',
+        keywords: 'novo reparo assistencia conserto',
+        icon: Wrench,
+        onSelect: () => {
+          setActiveTab('reparos');
+          setEditingRepair(null);
+          setRepairFormOpen(true);
+        },
+      },
+      {
+        id: 'open-simulator',
+        label: 'Abrir simulador de venda / parcelas',
+        section: 'Ação rápida',
+        shortcut: 'S',
+        keywords: 'calcular cartao 12x taxa troca',
+        icon: Calculator,
+        onSelect: () => {
+          setSimulatorDevice(null);
+          setSimulatorOpen(true);
+        },
+      },
+      {
+        id: 'open-shortcuts',
+        label: 'Ver lista de atalhos de teclado',
+        section: 'Ajuda',
+        shortcut: '?',
+        keywords: 'teclado comandos',
+        icon: Keyboard,
+        onSelect: () => setShortcutsOpen(true),
+      },
+    ];
+    return list;
+  }, [isAdmin]);
 
   if (!authReady) {
     return (
@@ -310,10 +563,19 @@ function MainShell() {
         <span className="font-display text-2xl font-bold tracking-tight">
           Lucca <span className="text-[#D4AF37]">Cell</span>
         </span>
-        <div className="flex items-center gap-1.5 text-xs text-zinc-500">
-          <span className="inline-block w-1.5 h-1.5 rounded-full bg-[#D4AF37] animate-bounce [animation-delay:0ms]" />
-          <span className="inline-block w-1.5 h-1.5 rounded-full bg-[#D4AF37] animate-bounce [animation-delay:150ms]" />
-          <span className="inline-block w-1.5 h-1.5 rounded-full bg-[#D4AF37] animate-bounce [animation-delay:300ms]" />
+        <div className="w-44 h-1.5 rounded-full overflow-hidden bg-white/[0.06]">
+          <div className="h-full w-full skeleton-shimmer" />
+        </div>
+        <div className="w-full max-w-md pt-2">
+          <BoundedWaitBanner
+            isSlow={authWait.isSlow}
+            isTimedOut={authWait.isTimedOut}
+            elapsedSec={authWait.elapsedSec}
+            onRetry={() => {
+              authWait.resetWait();
+              window.location.reload();
+            }}
+          />
         </div>
       </div>
     );
@@ -517,6 +779,30 @@ function MainShell() {
                 </p>
               </div>
             </div>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setPaletteOpen(true)}
+                className="flex-1 h-9 px-2.5 rounded-xl bg-white/[0.03] hover:bg-white/[0.07] ring-1 ring-inset ring-white/[0.07] text-zinc-400 hover:text-zinc-200 text-xs flex items-center justify-between gap-2 transition-all"
+              >
+                <span className="inline-flex items-center gap-1.5 truncate">
+                  <Search className="w-3.5 h-3.5 shrink-0" />
+                  <span>Comandos</span>
+                </span>
+                <kbd className="text-[10px] font-mono-tabular px-1 py-0.5 rounded bg-white/[0.06] text-zinc-300 shrink-0">
+                  Ctrl+K
+                </kbd>
+              </button>
+              <button
+                type="button"
+                onClick={() => setShortcutsOpen(true)}
+                aria-label="Ver atalhos de teclado"
+                title="Atalhos de teclado (?)"
+                className="w-9 h-9 rounded-xl bg-white/[0.03] hover:bg-white/[0.07] ring-1 ring-inset ring-white/[0.07] text-zinc-400 hover:text-[#F0D372] flex items-center justify-center transition-all shrink-0"
+              >
+                <Keyboard className="w-3.5 h-3.5" />
+              </button>
+            </div>
             <button
               type="button"
               onClick={() => signOut()}
@@ -579,6 +865,9 @@ function MainShell() {
                 onOpenBatchLabels={() => setBatchLabelsOpen(true)}
                 hasMore={devices.length >= devicesLimit}
                 onLoadMore={() => setDevicesLimit((prev) => prev + 500)}
+                onRetryLoad={() => setRetryDataTick((t) => t + 1)}
+                searchInputRef={inventorySearchRef}
+                toggleFilterSignal={inventoryFilterSignal}
                 onNotify={notify}
               />
             )}
@@ -590,6 +879,9 @@ function MainShell() {
                 loading={loadingRepairs}
                 hasMore={repairs.length >= repairsLimit}
                 onLoadMore={() => setRepairsLimit((prev) => prev + 500)}
+                onRetryLoad={() => setRetryDataTick((t) => t + 1)}
+                searchInputRef={repairsSearchRef}
+                toggleFilterSignal={repairsFilterSignal}
                 onAddRepair={() => {
                   setEditingRepair(null);
                   setRepairFormOpen(true);
@@ -615,6 +907,7 @@ function MainShell() {
                 loading={loadingData}
                 hasMoreSales={sales.length >= salesLimit}
                 onLoadMoreSales={() => setSalesLimit((prev) => prev + 500)}
+                onRetryLoad={() => setRetryDataTick((t) => t + 1)}
                 onOpenWarranty={(sale) => setWarrantyTarget({ sale, justCompleted: false })}
               />
             )}
@@ -624,7 +917,12 @@ function MainShell() {
             )}
 
             {activeTab === 'auditoria' && isAdmin && (
-              <AuditView logs={auditLogs} loading={loadingData} />
+              <AuditView
+                logs={auditLogs}
+                loading={loadingData}
+                onRetryLoad={() => setRetryDataTick((t) => t + 1)}
+                searchInputRef={auditSearchRef}
+              />
             )}
 
             {activeTab === 'config' && (
@@ -999,6 +1297,13 @@ function MainShell() {
           </div>
         </div>
       )}
+      <ShortcutsModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
+
+      <CommandPalette
+        open={paletteOpen}
+        actions={commandActions}
+        onClose={() => setPaletteOpen(false)}
+      />
     </>
   );
 }

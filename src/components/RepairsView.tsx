@@ -1,15 +1,19 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Check,
   CheckCircle2,
   Clock,
   Copy,
+  Loader2,
   MessageCircle,
   Plus,
   Search,
+  SlidersHorizontal,
   Wrench,
   X,
 } from 'lucide-react';
+import { useBoundedWait, useDebouncedValue } from '../hooks/useUx';
+import { BoundedWaitBanner, EmptyStateCard, RepairsSkeleton } from './UxPrimitives';
 import type { RepairOrder, RepairStatus, StoreSettings } from '../types';
 import { useAuth } from '../contexts/AuthContext';
 import { formatRepairActionError, updateRepairStatus } from '../services/repairService';
@@ -27,6 +31,9 @@ import { isTrackingExpired } from '../utils/trackingSecurity';
 import { getLocalRepairTrackingUrl } from '../utils/localRepairLinks';
 
 type RepairFilter = 'abertos' | 'aguardando_peca' | 'prontos' | 'entregues' | 'cancelados' | 'todos';
+type RepairSort = 'recentes' | 'antigas' | 'maior_valor' | 'menor_valor' | 'cliente';
+type RepairPriceFilter = 'todos' | 'com_valor' | 'sem_valor';
+type RepairLinkFilter = 'todos' | 'ativo' | 'inativo';
 
 interface RepairsViewProps {
   repairs: RepairOrder[];
@@ -34,6 +41,9 @@ interface RepairsViewProps {
   loading: boolean;
   hasMore?: boolean;
   onLoadMore?: () => void;
+  onRetryLoad?: () => void;
+  searchInputRef?: React.RefObject<HTMLInputElement | null>;
+  toggleFilterSignal?: number;
   onAddRepair: () => void;
   onSelectRepair: (repair: RepairOrder) => void;
   onDelivered?: (repair: RepairOrder) => void;
@@ -46,6 +56,9 @@ export function RepairsView({
   loading,
   hasMore = false,
   onLoadMore,
+  onRetryLoad,
+  searchInputRef,
+  toggleFilterSignal = 0,
   onAddRepair,
   onSelectRepair,
   onDelivered,
@@ -53,9 +66,52 @@ export function RepairsView({
 }: RepairsViewProps) {
   const { profile } = useAuth();
   const [search, setSearch] = useState('');
+  const { debouncedValue: debouncedSearch, isPending: isSearchPending } = useDebouncedValue(
+    search,
+    250
+  );
   const [filter, setFilter] = useState<RepairFilter>('abertos');
+  const [sortBy, setSortBy] = useState<RepairSort>('recentes');
+  const [priceFilter, setPriceFilter] = useState<RepairPriceFilter>('todos');
+  const [linkFilter, setLinkFilter] = useState<RepairLinkFilter>('todos');
+  const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
+  const [optimisticStatuses, setOptimisticStatuses] = useState<Record<string, RepairStatus>>({});
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [advancingId, setAdvancingId] = useState<string | null>(null);
+
+  const boundedWait = useBoundedWait(loading, 4500, 10000);
+
+  useEffect(() => {
+    if (toggleFilterSignal > 0) {
+      setShowAdvancedFilters((prev) => !prev);
+    }
+  }, [toggleFilterSignal]);
+
+  const effectiveRepairs = useMemo(
+    () =>
+      Object.keys(optimisticStatuses).length === 0
+        ? repairs
+        : repairs.map((r) =>
+            optimisticStatuses[r.id] ? { ...r, status: optimisticStatuses[r.id] } : r
+          ),
+    [repairs, optimisticStatuses]
+  );
+
+  const advancedFilterCount =
+    (priceFilter !== 'todos' ? 1 : 0) +
+    (linkFilter !== 'todos' ? 1 : 0) +
+    (sortBy !== 'recentes' ? 1 : 0);
+
+  const hasAnyActiveFilter =
+    Boolean(search.trim()) || filter !== 'abertos' || advancedFilterCount > 0;
+
+  const clearAllFilters = () => {
+    setSearch('');
+    setFilter('abertos');
+    setPriceFilter('todos');
+    setLinkFilter('todos');
+    setSortBy('recentes');
+  };
 
   const counts = useMemo(() => {
     let abertos = 0;
@@ -64,7 +120,7 @@ export function RepairsView({
     let entregues = 0;
     let cancelados = 0;
 
-    for (const r of repairs) {
+    for (const r of effectiveRepairs) {
       if (r.status === 'pronto') {
         prontos += 1;
         abertos += 1;
@@ -77,12 +133,12 @@ export function RepairsView({
         if (r.status === 'aguardando_peca') aguardandoPeca += 1;
       }
     }
-    return { abertos, aguardandoPeca, prontos, entregues, cancelados, todos: repairs.length };
-  }, [repairs]);
+    return { abertos, aguardandoPeca, prontos, entregues, cancelados, todos: effectiveRepairs.length };
+  }, [effectiveRepairs]);
 
   const filteredRepairs = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return repairs.filter((r) => {
+    const q = debouncedSearch.trim().toLowerCase();
+    const list = effectiveRepairs.filter((r) => {
       if (filter === 'abertos' && (r.status === 'entregue' || r.status === 'cancelado')) {
         return false;
       }
@@ -90,6 +146,17 @@ export function RepairsView({
       if (filter === 'prontos' && r.status !== 'pronto') return false;
       if (filter === 'entregues' && r.status !== 'entregue') return false;
       if (filter === 'cancelados' && r.status !== 'cancelado') return false;
+
+      const displayedPrice = r.finalPrice ?? r.estimatedPrice ?? 0;
+      if (priceFilter === 'com_valor' && displayedPrice <= 0) return false;
+      if (priceFilter === 'sem_valor' && displayedPrice > 0) return false;
+
+      if (linkFilter !== 'todos') {
+        const isInactive =
+          r.trackingRevoked === true || isTrackingExpired({ expiresAt: r.trackingExpiresAt });
+        if (linkFilter === 'ativo' && isInactive) return false;
+        if (linkFilter === 'inativo' && !isInactive) return false;
+      }
 
       if (!q) return true;
       return (
@@ -101,7 +168,27 @@ export function RepairsView({
         (r.imei || '').toLowerCase().includes(q)
       );
     });
-  }, [repairs, search, filter]);
+
+    if (sortBy === 'antigas') {
+      return [...list].reverse();
+    }
+    if (sortBy === 'maior_valor') {
+      return [...list].sort(
+        (a, b) => (b.finalPrice ?? b.estimatedPrice ?? 0) - (a.finalPrice ?? a.estimatedPrice ?? 0)
+      );
+    }
+    if (sortBy === 'menor_valor') {
+      return [...list].sort(
+        (a, b) => (a.finalPrice ?? a.estimatedPrice ?? 0) - (b.finalPrice ?? b.estimatedPrice ?? 0)
+      );
+    }
+    if (sortBy === 'cliente') {
+      return [...list].sort((a, b) =>
+        a.customerName.localeCompare(b.customerName, 'pt-BR', { sensitivity: 'base' })
+      );
+    }
+    return list;
+  }, [effectiveRepairs, debouncedSearch, filter, priceFilter, linkFilter, sortBy]);
 
   const getResolvedTrackingUrl = (repair: RepairOrder): string | null => {
     const isBlocked =
@@ -136,6 +223,7 @@ export function RepairsView({
     }
   };
 
+  // Interface otimista: atualiza o status na tela em <100ms e só desfaz se houver erro
   const handleQuickAdvance = async (
     repair: RepairOrder,
     nextStatus: RepairStatus,
@@ -144,6 +232,7 @@ export function RepairsView({
     e.stopPropagation();
     if (!profile) return;
     setAdvancingId(repair.id);
+    setOptimisticStatuses((prev) => ({ ...prev, [repair.id]: nextStatus }));
     try {
       const result = await updateRepairStatus(repair, nextStatus, '', settings, {
         uid: profile.uid,
@@ -166,8 +255,18 @@ export function RepairsView({
         );
       }
     } catch (error) {
+      setOptimisticStatuses((prev) => {
+        const next = { ...prev };
+        delete next[repair.id];
+        return next;
+      });
       onNotify('error', formatRepairActionError(error, 'Não foi possível atualizar o status.'));
     } finally {
+      setOptimisticStatuses((prev) => {
+        const next = { ...prev };
+        delete next[repair.id];
+        return next;
+      });
       setAdvancingId(null);
     }
   };
@@ -273,27 +372,135 @@ export function RepairsView({
       </div>
 
       {/* Search & Status Filter */}
-      <div className="flex flex-col md:flex-row gap-2.5 md:items-center">
-        <div className="relative flex-1">
-          <Search className="w-4 h-4 text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <input
-            type="search"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Buscar por OS, cliente, telefone, modelo ou defeito..."
-            className="w-full h-11 pl-10 pr-11 rounded-xl bg-[#111114] border border-white/[0.08] text-white placeholder:text-zinc-500 text-base sm:text-sm focus:outline-none focus:border-[#D4AF37]/70 focus:ring-2 focus:ring-[#D4AF37]/15 transition-all"
-          />
-          {search && (
-            <button
-              type="button"
-              onClick={() => setSearch('')}
-              aria-label="Limpar busca"
-              className="absolute right-0.5 top-1/2 -translate-y-1/2 w-10 h-10 flex items-center justify-center text-zinc-400 hover:text-white rounded-lg"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          )}
+      <div className="space-y-2.5">
+        <div className="flex flex-col md:flex-row gap-2.5 md:items-center">
+          <div className="relative flex-1">
+            {isSearchPending ? (
+              <Loader2 className="w-4 h-4 text-[#D4AF37] animate-spin absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            ) : (
+              <Search className="w-4 h-4 text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            )}
+            <input
+              ref={searchInputRef}
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape' && search) {
+                  e.stopPropagation();
+                  setSearch('');
+                }
+              }}
+              placeholder="Buscar por OS, cliente, telefone, modelo ou defeito... (/)"
+              className="w-full h-11 pl-10 pr-20 rounded-xl bg-[#111114] border border-white/[0.08] text-white placeholder:text-zinc-500 text-base sm:text-sm focus:outline-none focus:border-[#D4AF37]/70 focus:ring-2 focus:ring-[#D4AF37]/15 transition-all"
+            />
+            {isSearchPending && (
+              <span className="hidden sm:inline text-[11px] text-[#EED06B] absolute right-11 top-1/2 -translate-y-1/2 pointer-events-none">
+                Buscando...
+              </span>
+            )}
+            {search && (
+              <button
+                type="button"
+                onClick={() => setSearch('')}
+                aria-label="Limpar busca"
+                className="absolute right-0.5 top-1/2 -translate-y-1/2 w-10 h-10 flex items-center justify-center text-zinc-400 hover:text-white rounded-lg"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setShowAdvancedFilters((prev) => !prev)}
+            aria-expanded={showAdvancedFilters}
+            className={`h-11 px-3.5 rounded-xl border text-xs sm:text-sm font-medium inline-flex items-center justify-center gap-2 transition-all whitespace-nowrap shrink-0 ${
+              showAdvancedFilters || advancedFilterCount > 0
+                ? 'bg-[#D4AF37]/[0.12] border-[#D4AF37]/45 text-[#F0D372]'
+                : 'bg-[#111114] border-white/[0.08] text-zinc-200 hover:border-white/[0.18]'
+            }`}
+          >
+            <SlidersHorizontal className="w-4 h-4 shrink-0" />
+            <span>Filtros</span>
+            {advancedFilterCount > 0 && (
+              <span className="min-w-[20px] h-5 px-1.5 rounded-md bg-[#D4AF37] text-black text-[11px] font-mono-tabular font-bold inline-flex items-center justify-center">
+                {advancedFilterCount}
+              </span>
+            )}
+          </button>
         </div>
+
+        {showAdvancedFilters && (
+          <div className="rounded-2xl bg-[#111114] border border-white/[0.09] p-4 grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+            <div className="space-y-1.5">
+              <span className="block text-xs font-medium text-zinc-300">Ordenação</span>
+              <select
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as RepairSort)}
+                className="w-full h-10 px-3 rounded-xl bg-[#09090B] border border-white/[0.08] text-xs text-zinc-100 focus:outline-none focus:border-[#D4AF37]"
+              >
+                <option value="recentes">Mais recentes</option>
+                <option value="antigas">Mais antigas</option>
+                <option value="maior_valor">Maior valor</option>
+                <option value="menor_valor">Menor valor</option>
+                <option value="cliente">Cliente (A–Z)</option>
+              </select>
+            </div>
+
+            <div className="space-y-1.5">
+              <span className="block text-xs font-medium text-zinc-300">Orçamento</span>
+              <div className="grid grid-cols-3 gap-1 p-1 bg-[#09090B] border border-white/[0.08] rounded-xl">
+                {(
+                  [
+                    { id: 'todos', label: 'Todos' },
+                    { id: 'com_valor', label: 'Com valor' },
+                    { id: 'sem_valor', label: 'Sem valor' },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setPriceFilter(opt.id)}
+                    className={`h-8 rounded-lg text-[11px] font-medium transition-all ${
+                      priceFilter === opt.id
+                        ? 'bg-[#D4AF37]/[0.18] text-[#F0D372]'
+                        : 'text-zinc-400 hover:text-white'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <span className="block text-xs font-medium text-zinc-300">Link de rastreio</span>
+              <div className="grid grid-cols-3 gap-1 p-1 bg-[#09090B] border border-white/[0.08] rounded-xl">
+                {(
+                  [
+                    { id: 'todos', label: 'Todos' },
+                    { id: 'ativo', label: 'Ativos' },
+                    { id: 'inativo', label: 'Inativos' },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setLinkFilter(opt.id)}
+                    className={`h-8 rounded-lg text-[11px] font-medium transition-all ${
+                      linkFilter === opt.id
+                        ? 'bg-[#D4AF37]/[0.18] text-[#F0D372]'
+                        : 'text-zinc-400 hover:text-white'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
 
         <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar -mx-4 px-4 sm:mx-0 sm:px-0">
           {(
@@ -324,40 +531,42 @@ export function RepairsView({
 
       {/* Repair Cards */}
       {loading ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 sm:gap-4">
-          {[1, 2, 3].map((n) => (
-            <div
-              key={n}
-              className="h-44 rounded-2xl bg-[#111114] border border-white/[0.07] animate-pulse"
-            />
-          ))}
+        <div className="space-y-4">
+          <BoundedWaitBanner
+            isSlow={boundedWait.isSlow}
+            isTimedOut={boundedWait.isTimedOut}
+            elapsedSec={boundedWait.elapsedSec}
+            onRetry={
+              onRetryLoad
+                ? () => {
+                    boundedWait.resetWait();
+                    onRetryLoad();
+                  }
+                : undefined
+            }
+          />
+          <RepairsSkeleton count={4} />
         </div>
       ) : filteredRepairs.length === 0 ? (
-        <div className="rounded-2xl bg-[#111114] border border-white/[0.07] p-10 text-center space-y-3">
-          <div className="w-12 h-12 mx-auto rounded-2xl bg-white/[0.04] ring-1 ring-inset ring-white/[0.08] flex items-center justify-center text-[#D4AF37]">
-            <Wrench className="w-5 h-5" />
-          </div>
-          <div className="space-y-1">
-            <h2 className="font-display text-base font-semibold text-white">
-              Nenhuma ordem de serviço aqui
-            </h2>
-            <p className="text-xs sm:text-sm text-zinc-400 max-w-sm mx-auto">
-              {search
-                ? 'Tente ajustar o termo de busca ou o filtro selecionado.'
-                : 'Abra uma nova OS para gerar o link exclusivo de acompanhamento para o cliente.'}
-            </p>
-          </div>
-          {!search && (
-            <button
-              type="button"
-              onClick={onAddRepair}
-              className="mt-2 h-10 px-4 rounded-xl bg-[#D4AF37] hover:bg-[#E5C158] text-black text-xs font-semibold inline-flex items-center gap-1.5 transition-all active:scale-[0.98]"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Abrir primeira OS</span>
-            </button>
-          )}
-        </div>
+        <EmptyStateCard
+          icon={Wrench}
+          title={
+            effectiveRepairs.length === 0
+              ? 'Nenhuma ordem de serviço cadastrada'
+              : 'Nenhuma ordem de serviço encontrada'
+          }
+          description={
+            effectiveRepairs.length === 0
+              ? 'Abra uma nova OS para gerar o link exclusivo de acompanhamento para o cliente.'
+              : 'Tente limpar a busca ou mudar os filtros avançados para ver outras ordens de serviço.'
+          }
+          secondaryAction={
+            effectiveRepairs.length > 0 && hasAnyActiveFilter
+              ? { label: 'Limpar filtros', onClick: clearAllFilters }
+              : undefined
+          }
+          primaryAction={{ label: 'Nova OS', onClick: onAddRepair }}
+        />
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 sm:gap-4">
           {filteredRepairs.map((repair) => {

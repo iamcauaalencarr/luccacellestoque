@@ -1,21 +1,30 @@
 import React, { useMemo, useState } from 'react';
-import { History, Search, X } from 'lucide-react';
+import { History, Loader2, Search, X } from 'lucide-react';
 import type { AuditLogRecord } from '../types';
 import { AUDIT_ACTION_LABELS, formatTimestamp } from '../utils/formatters';
+import { useBoundedWait, useDebouncedValue } from '../hooks/useUx';
+import { AuditSkeleton, BoundedWaitBanner, EmptyStateCard } from './UxPrimitives';
 
 interface AuditViewProps {
   logs: AuditLogRecord[];
   loading: boolean;
+  onRetryLoad?: () => void;
+  searchInputRef?: React.RefObject<HTMLInputElement | null>;
 }
 
 type ActionGroup = 'todas' | 'vendas' | 'estoque' | 'reparos' | 'sistema';
 
-export function AuditView({ logs, loading }: AuditViewProps) {
+export function AuditView({ logs, loading, onRetryLoad, searchInputRef }: AuditViewProps) {
   const [group, setGroup] = useState<ActionGroup>('todas');
   const [search, setSearch] = useState('');
+  const { debouncedValue: debouncedSearch, isPending: isSearchPending } = useDebouncedValue(
+    search,
+    250
+  );
+  const boundedWait = useBoundedWait(loading, 4500, 10000);
 
   const filteredLogs = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = debouncedSearch.trim().toLowerCase();
     return logs.filter((log) => {
       if (group === 'vendas' && log.action !== 'REGISTER_SALE') return false;
       if (
@@ -49,7 +58,7 @@ export function AuditView({ logs, loading }: AuditViewProps) {
         AUDIT_ACTION_LABELS[log.action].toLowerCase().includes(q)
       );
     });
-  }, [logs, group, search]);
+  }, [logs, group, debouncedSearch]);
 
   return (
     <div className="space-y-5 sm:space-y-6">
@@ -64,14 +73,30 @@ export function AuditView({ logs, loading }: AuditViewProps) {
 
       <div className="flex flex-col md:flex-row gap-2.5 md:items-center md:justify-between">
         <div className="relative flex-1">
-          <Search className="w-4 h-4 text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          {isSearchPending ? (
+            <Loader2 className="w-4 h-4 text-[#D4AF37] animate-spin absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          ) : (
+            <Search className="w-4 h-4 text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          )}
           <input
+            ref={searchInputRef}
             type="search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Filtrar por usuário ou evento..."
-            className="w-full h-11 pl-10 pr-11 rounded-xl bg-[#111114] border border-white/[0.08] text-white placeholder:text-zinc-500 text-base sm:text-sm focus:outline-none focus:border-[#D4AF37]/70 focus:ring-2 focus:ring-[#D4AF37]/15 transition-all"
+            onKeyDown={(e) => {
+              if (e.key === 'Escape' && search) {
+                e.stopPropagation();
+                setSearch('');
+              }
+            }}
+            placeholder="Filtrar por usuário ou evento... (/)"
+            className="w-full h-11 pl-10 pr-20 rounded-xl bg-[#111114] border border-white/[0.08] text-white placeholder:text-zinc-500 text-base sm:text-sm focus:outline-none focus:border-[#D4AF37]/70 focus:ring-2 focus:ring-[#D4AF37]/15 transition-all"
           />
+          {isSearchPending && (
+            <span className="hidden sm:inline text-[11px] text-[#EED06B] absolute right-11 top-1/2 -translate-y-1/2 pointer-events-none">
+              Buscando...
+            </span>
+          )}
           {search && (
             <button
               type="button"
@@ -111,24 +136,43 @@ export function AuditView({ logs, loading }: AuditViewProps) {
       </div>
 
       {loading ? (
-        <div className="space-y-3">
-          {[1, 2, 3, 4].map((n) => (
-            <div
-              key={n}
-              className="h-20 bg-[#111114] border border-white/[0.07] rounded-2xl animate-pulse"
-            />
-          ))}
+        <div className="space-y-4">
+          <BoundedWaitBanner
+            isSlow={boundedWait.isSlow}
+            isTimedOut={boundedWait.isTimedOut}
+            elapsedSec={boundedWait.elapsedSec}
+            onRetry={
+              onRetryLoad
+                ? () => {
+                    boundedWait.resetWait();
+                    onRetryLoad();
+                  }
+                : undefined
+            }
+          />
+          <AuditSkeleton count={5} />
         </div>
       ) : filteredLogs.length === 0 ? (
-        <div className="bg-[#111114] border border-white/[0.07] rounded-2xl p-10 text-center space-y-2">
-          <History className="w-6 h-6 text-[#D4AF37] mx-auto" />
-          <p className="font-display font-semibold text-white text-base">
-            Nenhum evento registrado
-          </p>
-          <p className="text-xs sm:text-sm text-zinc-400">
-            Todas as movimentações da loja aparecerão aqui em tempo real.
-          </p>
-        </div>
+        <EmptyStateCard
+          icon={History}
+          title={logs.length === 0 ? 'Nenhum evento registrado' : 'Nenhum evento encontrado'}
+          description={
+            logs.length === 0
+              ? 'Todas as movimentações da loja aparecerão aqui em tempo real.'
+              : 'Nenhum registro corresponde ao filtro ou termo buscado.'
+          }
+          secondaryAction={
+            logs.length > 0 && (search || group !== 'todas')
+              ? {
+                  label: 'Limpar filtros',
+                  onClick: () => {
+                    setSearch('');
+                    setGroup('todas');
+                  },
+                }
+              : undefined
+          }
+        />
       ) : (
         <div className="bg-[#111114] border border-white/[0.07] rounded-2xl divide-y divide-white/[0.06]">
           {filteredLogs.map((log) => (

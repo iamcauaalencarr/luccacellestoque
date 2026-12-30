@@ -88,6 +88,32 @@
   font-variant-numeric: tabular-nums;
 }
 
+@keyframes skeletonShimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+.skeleton-shimmer {
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.04) 25%,
+    rgba(255, 255, 255, 0.1) 50%,
+    rgba(255, 255, 255, 0.04) 75%
+  );
+  background-size: 200% 100%;
+  animation: skeletonShimmer 1.5s ease-in-out infinite;
+}
+
+/* Regra do 0,1 segundo: resposta tátil imediata em qualquer botão */
+button:not(:disabled):active {
+  transform: scale(0.975);
+  transition-duration: 75ms;
+}
+
 .pt-safe {
   padding-top: env(safe-area-inset-top, 0px);
 }

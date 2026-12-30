@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Eye, Lock, Package, Sparkles, Wrench, X } from 'lucide-react';
+import { Eye, Loader2, Lock, Package, Sparkles, Wrench, X } from 'lucide-react';
 import {
   SCHEMA_LIMITS,
   type DeviceItem,
@@ -16,14 +16,27 @@ import {
   type RepairFormInput,
 } from '../services/repairService';
 import {
-  formatPhoneBR,
   formatStorage,
   formatTitleName,
   isAppleModel,
-  parseBRLInput,
   REPAIR_STATUS_LABELS,
   REPAIR_STATUS_ORDER,
 } from '../utils/formatters';
+import {
+  getImeiHint,
+  normalizeLenientImei,
+  normalizeLenientPhone,
+  normalizeSmartModelInput,
+  parseLenientBRL,
+} from '../utils/postel';
+import {
+  clearDraft,
+  readDraft,
+  useBeforeUnloadGuard,
+  useLaborSteps,
+  writeDraft,
+} from '../hooks/useUx';
+import { DraftRestoreBanner, DraftSavedLabel, InlineFeedback } from './UxPrimitives';
 import {
   getAllAppleCatalogModels,
   getAppleModelColorSuggestions,
@@ -37,6 +50,30 @@ import {
   RepairChecklistSection,
   type RepairChecklistDraft,
 } from './RepairChecklistSection';
+
+const REPAIR_SAVE_STEPS = [
+  'Validando dados da OS...',
+  'Registrando ordem de serviço...',
+  'Gerando link seguro...',
+  'Anexando fotos...',
+] as const;
+
+interface RepairDraftPayload {
+  customerName: string;
+  customerPhone: string;
+  deviceModel: string;
+  deviceStorageGb: string;
+  deviceColor: string;
+  imei: string;
+  problemDescription: string;
+  publicNotes: string;
+  internalNotes: string;
+  status: RepairStatus;
+  estimatedPrice: string;
+  finalPrice: string;
+  warrantyDays: string;
+  estimatedReadyLabel: string;
+}
 
 interface RepairFormSheetProps {
   open: boolean;
@@ -178,8 +215,20 @@ export function RepairFormSheet({
   const [saving, setSaving] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [modelDropdownOpen, setModelDropdownOpen] = useState(false);
+  const [draftSavedAt, setDraftSavedAt] = useState<number | null>(null);
+  const [pendingDraft, setPendingDraft] = useState<{ data: RepairDraftPayload; savedAt: number } | null>(null);
+  const [touched, setTouched] = useState<Record<string, boolean>>({});
   const initialSnapshotRef = useRef<string>('');
   const modelBoxRef = useRef<HTMLDivElement | null>(null);
+  const { currentStep: savingStep } = useLaborSteps(saving, REPAIR_SAVE_STEPS, 450);
+
+  const draftKey = editingRepair
+    ? `luccacell_draft_repair_edit_${editingRepair.id}`
+    : 'luccacell_draft_repair_new';
+
+  const markTouched = (field: string) => {
+    setTouched((prev) => (prev[field] ? prev : { ...prev, [field]: true }));
+  };
 
   const catalogModels = useMemo(
     () => [...getAllAppleCatalogModels(), ...ANDROID_CATALOG_MODELS],
@@ -345,7 +394,15 @@ export function RepairFormSheet({
     });
     setConfirmDiscard(false);
     setModelDropdownOpen(false);
-  }, [open, editingRepair]);
+    setTouched({});
+    setDraftSavedAt(null);
+    const saved = readDraft<RepairDraftPayload>(draftKey);
+    if (saved) {
+      setPendingDraft(saved);
+    } else {
+      setPendingDraft(null);
+    }
+  }, [open, editingRepair, draftKey]);
 
   const isDirty = () => {
     const currentSnapshot = JSON.stringify([
@@ -370,6 +427,80 @@ export function RepairFormSheet({
       Object.keys(checklistDraft.entryChecklist).length > 0 ||
       checklistDraft.entryChecklistNote.trim().length > 0
     );
+  };
+
+  const dirtyNow = open && isDirty();
+  useBeforeUnloadGuard(dirtyNow && !saving);
+
+  // Sair sem perder os dados: salva rascunho automaticamente no localStorage
+  useEffect(() => {
+    if (!open || !dirtyNow || saving) return;
+    const timer = window.setTimeout(() => {
+      const savedAt = writeDraft<RepairDraftPayload>(draftKey, {
+        customerName,
+        customerPhone,
+        deviceModel,
+        deviceStorageGb,
+        deviceColor,
+        imei,
+        problemDescription,
+        publicNotes,
+        internalNotes,
+        status,
+        estimatedPrice,
+        finalPrice,
+        warrantyDays,
+        estimatedReadyLabel,
+      });
+      if (savedAt) setDraftSavedAt(savedAt);
+    }, 450);
+    return () => window.clearTimeout(timer);
+  }, [
+    open,
+    dirtyNow,
+    saving,
+    draftKey,
+    customerName,
+    customerPhone,
+    deviceModel,
+    deviceStorageGb,
+    deviceColor,
+    imei,
+    problemDescription,
+    publicNotes,
+    internalNotes,
+    status,
+    estimatedPrice,
+    finalPrice,
+    warrantyDays,
+    estimatedReadyLabel,
+  ]);
+
+  const handleRestoreDraft = () => {
+    if (!pendingDraft) return;
+    const d = pendingDraft.data;
+    setCustomerName(d.customerName);
+    setCustomerPhone(d.customerPhone);
+    setDeviceModel(d.deviceModel);
+    setDeviceStorageGb(d.deviceStorageGb);
+    setDeviceColor(d.deviceColor);
+    setImei(d.imei);
+    setProblemDescription(d.problemDescription);
+    setPublicNotes(d.publicNotes);
+    setInternalNotes(d.internalNotes);
+    setStatus(d.status);
+    setEstimatedPrice(d.estimatedPrice);
+    setFinalPrice(d.finalPrice);
+    setWarrantyDays(d.warrantyDays);
+    setEstimatedReadyLabel(d.estimatedReadyLabel);
+    setDraftSavedAt(pendingDraft.savedAt);
+    setPendingDraft(null);
+  };
+
+  const handleDiscardSavedDraft = () => {
+    clearDraft(draftKey);
+    setPendingDraft(null);
+    setDraftSavedAt(null);
   };
 
   const requestClose = () => {
@@ -402,12 +533,53 @@ export function RepairFormSheet({
 
   const parsePrice = (raw: string): number | undefined => {
     if (!raw.trim()) return undefined;
-    const n = parseBRLInput(raw);
+    const n = parseLenientBRL(raw);
     return Number.isFinite(n) && n >= 0 ? n : undefined;
   };
 
+  // Validação na hora (inline)
+  const nameError =
+    (touched.customerName || customerName.length > 0) && customerName.trim().length < 2
+      ? 'Informe pelo menos 2 letras para o nome do cliente.'
+      : null;
+  const phoneDigitsLive = customerPhone.replace(/\D/g, '');
+  const phoneError =
+    (touched.customerPhone || customerPhone.length > 0) && phoneDigitsLive.length < 8
+      ? `Telefone incompleto (${phoneDigitsLive.length} dígitos). Informe DDD + número.`
+      : null;
+  const modelError =
+    (touched.deviceModel || deviceModel.length > 0) && deviceModel.trim().length < 2
+      ? 'Informe o modelo do aparelho (ex: iPhone 14).'
+      : null;
+  const problemError =
+    (touched.problemDescription || problemDescription.length > 0) &&
+    problemDescription.trim().length < 3
+      ? 'Descreva o defeito ou serviço com pelo menos 3 caracteres.'
+      : null;
+  const estimatedPriceError =
+    (touched.estimatedPrice || estimatedPrice.trim().length > 0) &&
+    estimatedPrice.trim().length > 0 &&
+    parsePrice(estimatedPrice) === undefined
+      ? 'Valor inválido.'
+      : null;
+  const finalPriceError =
+    (touched.finalPrice || finalPrice.trim().length > 0) &&
+    finalPrice.trim().length > 0 &&
+    parsePrice(finalPrice) === undefined
+      ? 'Valor inválido.'
+      : null;
+  const imeiHint = getImeiHint(imei);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setTouched({
+      customerName: true,
+      customerPhone: true,
+      deviceModel: true,
+      problemDescription: true,
+      estimatedPrice: true,
+      finalPrice: true,
+    });
     if (customerName.trim().length < 2) {
       onError('Informe o nome do cliente.');
       return;
@@ -438,12 +610,12 @@ export function RepairFormSheet({
     }
 
     const payload: RepairFormInput = {
-      customerName: customerName.trim(),
-      customerPhone: customerPhone.trim(),
-      deviceModel: deviceModel.trim(),
+      customerName: formatTitleName(customerName),
+      customerPhone: normalizeLenientPhone(customerPhone),
+      deviceModel: normalizeSmartModelInput(deviceModel),
       deviceStorageGb: deviceStorageGb ? Number(deviceStorageGb) : undefined,
-      deviceColor: deviceColor.trim() || undefined,
-      imei: imei.trim() || undefined,
+      deviceColor: deviceColor.trim() ? formatTitleName(deviceColor) : undefined,
+      imei: imei.trim() ? normalizeLenientImei(imei) : undefined,
       problemDescription: problemDescription.trim(),
       publicNotes: publicNotes.trim() || undefined,
       internalNotes: internalNotes.trim() || undefined,
@@ -521,6 +693,8 @@ export function RepairFormSheet({
           );
         }
       }
+      clearDraft(draftKey);
+      setDraftSavedAt(null);
       onClose();
     } catch (error) {
       onError(
@@ -558,11 +732,14 @@ export function RepairFormSheet({
               <h2 id="repair-form-title" className="font-display text-base sm:text-lg font-bold text-white truncate">
                 {editingRepair ? `Editar ${editingRepair.orderCode}` : 'Nova Ordem de Serviço'}
               </h2>
-              <p className="text-xs text-zinc-400 truncate">
-                {editingRepair
-                  ? 'Alterações públicas atualizam o link do cliente ao vivo'
-                  : 'Um link exclusivo será gerado para o cliente acompanhar'}
-              </p>
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                <p className="text-xs text-zinc-400 truncate">
+                  {editingRepair
+                    ? 'Alterações públicas atualizam o link do cliente ao vivo'
+                    : 'Um link exclusivo será gerado para o cliente acompanhar'}
+                </p>
+                {draftSavedAt && <DraftSavedLabel savedAt={draftSavedAt} />}
+              </div>
             </div>
           </div>
           <button
@@ -579,19 +756,31 @@ export function RepairFormSheet({
         {confirmDiscard && (
           <div className="px-5 py-3 bg-amber-500/12 border-b border-amber-500/35 flex flex-wrap items-center justify-between gap-2 shrink-0">
             <span className="text-xs font-medium text-amber-200">
-              Descartar alterações não salvas desta OS?
+              Sair desta OS sem concluir?
             </span>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={() => setConfirmDiscard(false)}
                 className="min-h-[34px] px-3 rounded-lg bg-[#1A1A20] hover:bg-[#24242C] text-zinc-200 text-xs font-medium"
               >
-                Continuar editando
+                Continuar
               </button>
               <button
                 type="button"
                 onClick={() => {
+                  setConfirmDiscard(false);
+                  onClose();
+                }}
+                className="min-h-[34px] px-3 rounded-lg bg-[#D4AF37]/20 hover:bg-[#D4AF37]/30 text-[#F0D372] text-xs font-semibold"
+              >
+                Guardar rascunho e sair
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  clearDraft(draftKey);
+                  setDraftSavedAt(null);
                   setConfirmDiscard(false);
                   onClose();
                 }}
@@ -605,6 +794,13 @@ export function RepairFormSheet({
 
         {/* Form Body */}
         <form onSubmit={handleSubmit} className="overflow-y-auto px-5 py-4 space-y-4">
+          {pendingDraft && (
+            <DraftRestoreBanner
+              savedAt={pendingDraft.savedAt}
+              onRestore={handleRestoreDraft}
+              onDiscard={handleDiscardSavedDraft}
+            />
+          )}
           {editingRepair &&
             (editingRepair.status === 'entregue' ||
               editingRepair.status === 'cancelado' ||
@@ -626,11 +822,20 @@ export function RepairFormSheet({
                 required
                 maxLength={SCHEMA_LIMITS.CUSTOMER_MAX}
                 value={customerName}
+                aria-invalid={Boolean(nameError)}
                 onChange={(e) => setCustomerName(e.target.value)}
-                onBlur={() => setCustomerName((prev) => formatTitleName(prev))}
+                onBlur={() => {
+                  markTouched('customerName');
+                  setCustomerName((prev) => formatTitleName(prev));
+                }}
                 placeholder="Ex: Maria Silva"
-                className="w-full min-h-[46px] px-3.5 rounded-xl bg-[#0D0D11] border border-[#26262E] text-white placeholder:text-zinc-500 text-sm focus:outline-none focus:border-[#D4AF37]"
+                className={`w-full min-h-[46px] px-3.5 rounded-xl bg-[#0D0D11] border text-white placeholder:text-zinc-500 text-sm focus:outline-none transition-colors ${
+                  nameError
+                    ? 'border-red-500/70 focus:border-red-400'
+                    : 'border-[#26262E] focus:border-[#D4AF37]'
+                }`}
               />
+              <InlineFeedback error={nameError} />
             </div>
 
             <div className="space-y-1.5">
@@ -642,10 +847,26 @@ export function RepairFormSheet({
                 required
                 maxLength={SCHEMA_LIMITS.PHONE_MAX}
                 value={customerPhone}
+                aria-invalid={Boolean(phoneError)}
                 onChange={(e) => setCustomerPhone(e.target.value)}
-                onBlur={() => setCustomerPhone((prev) => formatPhoneBR(prev))}
+                onBlur={() => {
+                  markTouched('customerPhone');
+                  setCustomerPhone((prev) => normalizeLenientPhone(prev));
+                }}
                 placeholder="(92) 99999-9999"
-                className="w-full min-h-[46px] px-3.5 rounded-xl bg-[#0D0D11] border border-[#26262E] text-white placeholder:text-zinc-500 text-sm font-mono-tabular focus:outline-none focus:border-[#D4AF37]"
+                className={`w-full min-h-[46px] px-3.5 rounded-xl bg-[#0D0D11] border text-white placeholder:text-zinc-500 text-sm font-mono-tabular focus:outline-none transition-colors ${
+                  phoneError
+                    ? 'border-red-500/70 focus:border-red-400'
+                    : 'border-[#26262E] focus:border-[#D4AF37]'
+                }`}
+              />
+              <InlineFeedback
+                error={phoneError}
+                valid={
+                  !phoneError && phoneDigitsLive.length >= 10
+                    ? 'WhatsApp pronto para envio.'
+                    : null
+                }
               />
             </div>
           </div>
@@ -667,7 +888,12 @@ export function RepairFormSheet({
                 autoComplete="off"
                 maxLength={SCHEMA_LIMITS.MODEL_MAX}
                 value={deviceModel}
+                aria-invalid={Boolean(modelError)}
                 onFocus={() => setModelDropdownOpen(true)}
+                onBlur={() => {
+                  markTouched('deviceModel');
+                  setDeviceModel((prev) => normalizeSmartModelInput(prev));
+                }}
                 onChange={(e) => {
                   setDeviceModel(e.target.value);
                   setModelDropdownOpen(true);
@@ -678,9 +904,14 @@ export function RepairFormSheet({
                     setModelDropdownOpen(false);
                   }
                 }}
-                placeholder="Ex: iPhone 13 Pro, 15 pm, Galaxy S24..."
-                className="w-full min-h-[46px] px-3.5 rounded-xl bg-[#0D0D11] border border-[#26262E] text-white placeholder:text-zinc-500 text-sm focus:outline-none focus:border-[#D4AF37]"
+                placeholder="Ex: iPhone 13 Pro, ip15pm, s24u..."
+                className={`w-full min-h-[46px] px-3.5 rounded-xl bg-[#0D0D11] border text-white placeholder:text-zinc-500 text-sm focus:outline-none transition-colors ${
+                  modelError
+                    ? 'border-red-500/70 focus:border-red-400'
+                    : 'border-[#26262E] focus:border-[#D4AF37]'
+                }`}
               />
+              <InlineFeedback error={modelError} />
 
               {modelDropdownOpen && (stockMatches.length > 0 || catalogMatches.length > 0) && (
                 <div className="absolute left-0 right-0 top-[74px] z-30 max-h-64 overflow-y-auto rounded-xl bg-[#15151B] border border-[#D4AF37]/35 shadow-2xl divide-y divide-[#22222B]">
@@ -822,8 +1053,13 @@ export function RepairFormSheet({
                 maxLength={SCHEMA_LIMITS.IMEI_MAX}
                 value={imei}
                 onChange={(e) => setImei(e.target.value)}
+                onBlur={() => setImei((v) => normalizeLenientImei(v))}
                 placeholder="Opcional"
                 className="w-full min-h-[46px] px-3.5 rounded-xl bg-[#0D0D11] border border-[#26262E] text-white placeholder:text-zinc-500 text-sm font-mono-tabular focus:outline-none focus:border-[#D4AF37]"
+              />
+              <InlineFeedback
+                hint={imeiHint.status === 'warn' ? imeiHint.message : null}
+                valid={imeiHint.status === 'ok' ? imeiHint.message : null}
               />
               {imeiStockMatch && (
                 <button
@@ -854,10 +1090,17 @@ export function RepairFormSheet({
               rows={2}
               maxLength={SCHEMA_LIMITS.REPAIR_PROBLEM_MAX}
               value={problemDescription}
+              aria-invalid={Boolean(problemError)}
               onChange={(e) => setProblemDescription(e.target.value)}
+              onBlur={() => markTouched('problemDescription')}
               placeholder="Ex: Tela trincada, troca de display OLED e película"
-              className="w-full px-3.5 py-3 rounded-xl bg-[#0D0D11] border border-[#26262E] text-white placeholder:text-zinc-500 text-sm focus:outline-none focus:border-[#D4AF37] resize-none"
+              className={`w-full px-3.5 py-3 rounded-xl bg-[#0D0D11] border text-white placeholder:text-zinc-500 text-sm focus:outline-none resize-none transition-colors ${
+                problemError
+                  ? 'border-red-500/70 focus:border-red-400'
+                  : 'border-[#26262E] focus:border-[#D4AF37]'
+              }`}
             />
+            <InlineFeedback error={problemError} />
           </div>
 
           <div className="space-y-1.5">
@@ -906,10 +1149,17 @@ export function RepairFormSheet({
                 type="text"
                 inputMode="decimal"
                 value={estimatedPrice}
+                aria-invalid={Boolean(estimatedPriceError)}
                 onChange={(e) => setEstimatedPrice(e.target.value)}
+                onBlur={() => markTouched('estimatedPrice')}
                 placeholder="0,00"
-                className="w-full min-h-[46px] px-3 rounded-xl bg-[#0D0D11] border border-[#26262E] text-white placeholder:text-zinc-500 text-sm font-mono-tabular focus:outline-none focus:border-[#D4AF37]"
+                className={`w-full min-h-[46px] px-3 rounded-xl bg-[#0D0D11] border text-white placeholder:text-zinc-500 text-sm font-mono-tabular focus:outline-none transition-colors ${
+                  estimatedPriceError
+                    ? 'border-red-500/70 focus:border-red-400'
+                    : 'border-[#26262E] focus:border-[#D4AF37]'
+                }`}
               />
+              <InlineFeedback error={estimatedPriceError} />
             </div>
             <div className="space-y-1.5">
               <label className="text-xs font-medium text-zinc-300">Final (R$)</label>
@@ -917,10 +1167,17 @@ export function RepairFormSheet({
                 type="text"
                 inputMode="decimal"
                 value={finalPrice}
+                aria-invalid={Boolean(finalPriceError)}
                 onChange={(e) => setFinalPrice(e.target.value)}
+                onBlur={() => markTouched('finalPrice')}
                 placeholder="0,00"
-                className="w-full min-h-[46px] px-3 rounded-xl bg-[#0D0D11] border border-[#26262E] text-white placeholder:text-zinc-500 text-sm font-mono-tabular focus:outline-none focus:border-[#D4AF37]"
+                className={`w-full min-h-[46px] px-3 rounded-xl bg-[#0D0D11] border text-white placeholder:text-zinc-500 text-sm font-mono-tabular focus:outline-none transition-colors ${
+                  finalPriceError
+                    ? 'border-red-500/70 focus:border-red-400'
+                    : 'border-[#26262E] focus:border-[#D4AF37]'
+                }`}
               />
+              <InlineFeedback error={finalPriceError} />
             </div>
             <div className="space-y-1.5">
               <label className="text-xs font-medium text-zinc-300">Garantia (dias)</label>
@@ -995,13 +1252,18 @@ export function RepairFormSheet({
             <button
               type="submit"
               disabled={saving}
-              className="min-h-[46px] px-6 rounded-xl bg-[#D4AF37] hover:bg-[#E5C158] disabled:opacity-60 text-black text-sm font-semibold transition-colors"
+              className="min-h-[46px] px-6 rounded-xl bg-[#D4AF37] hover:bg-[#E5C158] disabled:opacity-80 text-black text-sm font-semibold transition-all inline-flex items-center justify-center gap-2"
             >
-              {saving
-                ? 'Salvando...'
-                : editingRepair
-                  ? 'Salvar alterações'
-                  : 'Abrir OS e gerar link'}
+              {saving ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                  <span>{savingStep}</span>
+                </>
+              ) : editingRepair ? (
+                'Salvar alterações'
+              ) : (
+                'Abrir OS e gerar link'
+              )}
             </button>
           </div>
         </form>
