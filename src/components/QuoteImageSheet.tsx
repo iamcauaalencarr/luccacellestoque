@@ -141,10 +141,13 @@ function deviceToMultiOption(device: DeviceItem, idx: number): QuoteMultiOption 
   };
 }
 
-/** Builds catalog rows from available sealed stock, merging colors for identical model + storage + price. */
-export function buildCatalogItemsFromDevices(devices: DeviceItem[]): QuoteCatalogItem[] {
-  const sealed = devices
-    .filter((d) => d.status === 'disponivel' && d.condition === 'lacrado')
+/** Builds catalog rows from available stock (sealed or pre-owned), preserving battery health for seminovos. */
+export function buildCatalogItemsFromDevices(
+  devices: DeviceItem[],
+  condition: DeviceCondition = 'lacrado'
+): QuoteCatalogItem[] {
+  const filtered = devices
+    .filter((d) => d.status === 'disponivel' && d.condition === condition)
     .sort((a, b) => {
       const modelCmp = formatDeviceModelName(a.model).localeCompare(
         formatDeviceModelName(b.model),
@@ -153,12 +156,31 @@ export function buildCatalogItemsFromDevices(devices: DeviceItem[]): QuoteCatalo
       );
       if (modelCmp !== 0) return modelCmp;
       if (a.storageGb !== b.storageGb) return a.storageGb - b.storageGb;
-      return a.price - b.price;
+      if (a.price !== b.price) return a.price - b.price;
+      return (b.batteryHealth || 0) - (a.batteryHealth || 0);
     });
+
+  if (condition === 'seminovo') {
+    return filtered.map((d, idx) => {
+      const model = formatDeviceModelName(d.model);
+      const color = formatTitleName(d.color || '');
+      const batLabel = d.batteryHealth ? `Bat. ${d.batteryHealth}%` : '';
+      const details = [color, batLabel].filter(Boolean).join(' · ');
+      return {
+        id: `cat-sem-${d.id}-${idx}`,
+        deviceId: d.id,
+        model,
+        storageGb: d.storageGb,
+        colors: details,
+        price: d.price,
+        featured: false,
+      };
+    });
+  }
 
   const merged = new Map<string, { item: QuoteCatalogItem; colorSet: Set<string> }>();
 
-  sealed.forEach((d, idx) => {
+  filtered.forEach((d, idx) => {
     const model = formatDeviceModelName(d.model);
     const priceKey = Math.round(d.price * 100);
     const key = `${model.toLowerCase()}|${d.storageGb}|${priceKey}`;
@@ -196,8 +218,12 @@ function deviceToCatalogItem(device: DeviceItem, idx: number): QuoteCatalogItem 
   const variantColors = getAvailableColorVariants(device)
     .map((v) => formatTitleName(v.color))
     .filter(Boolean);
-  const colors =
+  const baseColors =
     variantColors.length > 0 ? variantColors.join(', ') : formatTitleName(device.color || '');
+  const colors =
+    device.condition === 'seminovo' && device.batteryHealth
+      ? [baseColors, `Bat. ${device.batteryHealth}%`].filter(Boolean).join(' · ')
+      : baseColors;
   return {
     id: `cat-${device.id}-${idx}-${Date.now()}`,
     deviceId: device.id,
@@ -268,7 +294,8 @@ export function QuoteImageSheet({
   const [multiHeadline, setMultiHeadline] = useState('');
   const [addStockDeviceId, setAddStockDeviceId] = useState('');
 
-  // Catalog (Tabela Lacrados) mode fields
+  // Catalog (Tabela Lacrados / Seminovos) mode fields
+  const [catalogCondition, setCatalogCondition] = useState<DeviceCondition>('lacrado');
   const [catalogItems, setCatalogItems] = useState<QuoteCatalogItem[]>([]);
   const [catalogPriceDrafts, setCatalogPriceDrafts] = useState<Record<string, string>>({});
   const [catalogInstallmentCount, setCatalogInstallmentCount] = useState<number>(12);
@@ -396,46 +423,73 @@ export function QuoteImageSheet({
     setMultiHeadline('');
     setAddStockDeviceId(availableDevices[0]?.id || '');
 
-    // Pre-fill catalog (Tabela Lacrados) mode
+    // Pre-fill catalog (Tabela Lacrados / Seminovos) mode
+    const nextCatCondition: DeviceCondition = payload?.catalogCondition || 'lacrado';
+    setCatalogCondition(nextCatCondition);
     let nextCatalog: QuoteCatalogItem[];
     if (payload?.catalogItems && payload.catalogItems.length > 0) {
       nextCatalog = payload.catalogItems;
     } else {
-      const fromStock = buildCatalogItemsFromDevices(availableDevices);
+      const fromStock = buildCatalogItemsFromDevices(availableDevices, nextCatCondition);
       nextCatalog =
         fromStock.length > 0
           ? fromStock
-          : [
-              {
-                id: `cat-sample-${Date.now()}-1`,
-                model: 'iPhone 13',
-                storageGb: 128,
-                colors: 'Preto, Branco',
-                price: 3500,
-              },
-              {
-                id: `cat-sample-${Date.now()}-2`,
-                model: 'iPhone 15',
-                storageGb: 128,
-                colors: 'Preto, Azul, Rosa',
-                price: 4390,
-              },
-              {
-                id: `cat-sample-${Date.now()}-3`,
-                model: 'iPhone 16 Pro',
-                storageGb: 128,
-                colors: 'Titânio Natural, Preto, Deserto',
-                price: 6290,
-              },
-              {
-                id: `cat-sample-${Date.now()}-4`,
-                model: 'iPhone 17 Pro Max',
-                storageGb: 256,
-                colors: 'Azul, Preto, Prata',
-                price: 8490,
-                featured: true,
-              },
-            ];
+          : nextCatCondition === 'seminovo'
+            ? [
+                {
+                  id: `cat-sem-sample-${Date.now()}-1`,
+                  model: 'iPhone 13',
+                  storageGb: 128,
+                  colors: 'Preto · Bat. 91%',
+                  price: 2590,
+                },
+                {
+                  id: `cat-sem-sample-${Date.now()}-2`,
+                  model: 'iPhone 14',
+                  storageGb: 128,
+                  colors: 'Estelar · Bat. 93%',
+                  price: 3190,
+                },
+                {
+                  id: `cat-sem-sample-${Date.now()}-3`,
+                  model: 'iPhone 15 Pro',
+                  storageGb: 256,
+                  colors: 'Titânio Natural · Bat. 96%',
+                  price: 4990,
+                  featured: true,
+                },
+              ]
+            : [
+                {
+                  id: `cat-sample-${Date.now()}-1`,
+                  model: 'iPhone 13',
+                  storageGb: 128,
+                  colors: 'Preto, Branco',
+                  price: 3500,
+                },
+                {
+                  id: `cat-sample-${Date.now()}-2`,
+                  model: 'iPhone 15',
+                  storageGb: 128,
+                  colors: 'Preto, Azul, Rosa',
+                  price: 4390,
+                },
+                {
+                  id: `cat-sample-${Date.now()}-3`,
+                  model: 'iPhone 16 Pro',
+                  storageGb: 128,
+                  colors: 'Titânio Natural, Preto, Deserto',
+                  price: 6290,
+                },
+                {
+                  id: `cat-sample-${Date.now()}-4`,
+                  model: 'iPhone 17 Pro Max',
+                  storageGb: 256,
+                  colors: 'Azul, Preto, Prata',
+                  price: 8490,
+                  featured: true,
+                },
+              ];
     }
     setCatalogItems(nextCatalog);
     const nextCatDrafts: Record<string, string> = {};
@@ -444,14 +498,20 @@ export function QuoteImageSheet({
     }
     setCatalogPriceDrafts(nextCatDrafts);
     setCatalogInstallmentCount(12);
-    setCatalogHeadline('Tabela de\nLacrados');
-    setCatalogWarrantyNote('1 ano de garantia · Pronta entrega');
+    const defaultCatHeadline =
+      nextCatCondition === 'seminovo' ? 'Tabela de\nSeminovos' : 'Tabela de\nLacrados';
+    const defaultCatWarranty =
+      nextCatCondition === 'seminovo'
+        ? `Garantia de ${settings.warrantyDaysSeminovo || 90} dias · Aparelhos revisados`
+        : '1 ano de garantia · Pronta entrega';
+    setCatalogHeadline(payload?.catalogHeadline || defaultCatHeadline);
+    setCatalogWarrantyNote(payload?.catalogWarrantyNote || defaultCatWarranty);
     setCatalogPriceLabel('à vista');
     setCatalogShowColorDots(true);
     setCatalogShowDevicePhotos(true);
-    setCatalogFeaturedTitle('Lançamentos');
-    const firstSealed = availableDevices.find((d) => d.condition === 'lacrado');
-    setAddCatalogStockId(firstSealed?.id || availableDevices[0]?.id || '');
+    setCatalogFeaturedTitle(nextCatCondition === 'seminovo' ? 'Destaques' : 'Lançamentos');
+    const firstMatching = availableDevices.find((d) => d.condition === nextCatCondition);
+    setAddCatalogStockId(firstMatching?.id || availableDevices[0]?.id || '');
   }, [open, initialPayload, availableDevices, settings]);
 
   // Persist visual prefs when user customizes theme / city / footer / validity / visual
@@ -549,6 +609,7 @@ export function QuoteImageSheet({
   const catalogData = useMemo(
     () => ({
       items: catalogItems,
+      catalogCondition,
       installmentCount: catalogInstallmentCount,
       cardBrand,
       applyCardFee,
@@ -561,6 +622,7 @@ export function QuoteImageSheet({
     }),
     [
       catalogItems,
+      catalogCondition,
       catalogInstallmentCount,
       cardBrand,
       applyCardFee,
@@ -670,19 +732,33 @@ export function QuoteImageSheet({
     });
   };
 
-  const handleReloadCatalogFromStock = () => {
-    const next = buildCatalogItemsFromDevices(availableDevices);
+  const handleReloadCatalogFromStock = (targetCondition: DeviceCondition) => {
+    const next = buildCatalogItemsFromDevices(availableDevices, targetCondition);
+    const condPlural = targetCondition === 'seminovo' ? 'seminovos' : 'lacrados';
     if (next.length === 0) {
-      onNotify('info', 'Nenhum aparelho lacrado disponível no estoque no momento.');
+      onNotify(
+        'info',
+        `Nenhum aparelho ${targetCondition === 'seminovo' ? 'seminovo' : 'lacrado'} disponível no estoque no momento.`
+      );
       return;
     }
+    setCatalogCondition(targetCondition);
+    setCatalogHeadline(
+      targetCondition === 'seminovo' ? 'Tabela de\nSeminovos' : 'Tabela de\nLacrados'
+    );
+    setCatalogWarrantyNote(
+      targetCondition === 'seminovo'
+        ? `Garantia de ${settings.warrantyDaysSeminovo || 90} dias · Aparelhos revisados`
+        : '1 ano de garantia · Pronta entrega'
+    );
+    setCatalogFeaturedTitle(targetCondition === 'seminovo' ? 'Destaques' : 'Lançamentos');
     setCatalogItems(next);
     const nextDrafts: Record<string, string> = {};
     for (const item of next) {
       nextDrafts[item.id] = item.price > 0 ? String(item.price).replace('.', ',') : '';
     }
     setCatalogPriceDrafts(nextDrafts);
-    onNotify('success', `${next.length} modelos lacrados carregados do estoque!`);
+    onNotify('success', `${next.length} ${condPlural} carregados do estoque!`);
   };
 
   const handleAddCatalogFromStock = () => {
@@ -733,7 +809,12 @@ export function QuoteImageSheet({
     });
   };
 
-  const filename = buildQuoteFilename(mode, customerName, mode === 'single' ? model : undefined);
+  const filename = buildQuoteFilename(
+    mode,
+    customerName,
+    mode === 'single' ? model : undefined,
+    catalogCondition
+  );
 
   const ensureValidCanvas = (): HTMLCanvasElement | null => {
     if (mode === 'single' && parsePrice(priceInput) <= 0) {
@@ -772,7 +853,7 @@ export function QuoteImageSheet({
     try {
       const shareTitle =
         mode === 'catalog'
-          ? `Tabela de Lacrados · ${settings.storeName || 'Lucca Cell'}`
+          ? `Tabela de ${catalogCondition === 'seminovo' ? 'Seminovos' : 'Lacrados'} · ${settings.storeName || 'Lucca Cell'}`
           : `Orçamento · ${settings.storeName || 'Lucca Cell'}`;
       const result = await shareQuotePng(canvas, filename, shareTitle);
       if (result === 'shared') {
@@ -1445,7 +1526,7 @@ export function QuoteImageSheet({
                 </div>
               </div>
             ) : (
-              /* MODE 3: Tabela de Lacrados (Full Catalog Image) */
+              /* MODE 3: Tabela de Lacrados / Seminovos (Full Catalog Image) */
               <div className="space-y-3.5 pt-2 border-t border-[#202028]">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <div className="space-y-1">
@@ -1457,7 +1538,9 @@ export function QuoteImageSheet({
                       type="text"
                       value={catalogHeadline}
                       onChange={(e) => setCatalogHeadline(e.target.value)}
-                      placeholder="Tabela de Lacrados"
+                      placeholder={
+                        catalogCondition === 'seminovo' ? 'Tabela de Seminovos' : 'Tabela de Lacrados'
+                      }
                       className="w-full min-h-[40px] px-3 rounded-xl bg-[#09090B] border border-[#26262E] text-white text-sm placeholder:text-zinc-600 focus:outline-none focus:border-[#D4AF37]"
                     />
                   </div>
@@ -1470,7 +1553,11 @@ export function QuoteImageSheet({
                       type="text"
                       value={catalogWarrantyNote}
                       onChange={(e) => setCatalogWarrantyNote(e.target.value)}
-                      placeholder="1 ano de garantia · Pronta entrega"
+                      placeholder={
+                        catalogCondition === 'seminovo'
+                          ? 'Garantia de 90 dias · Aparelhos revisados'
+                          : '1 ano de garantia · Pronta entrega'
+                      }
                       className="w-full min-h-[40px] px-3 rounded-xl bg-[#09090B] border border-[#26262E] text-white text-sm placeholder:text-zinc-600 focus:outline-none focus:border-[#D4AF37]"
                     />
                   </div>
@@ -1554,22 +1641,40 @@ export function QuoteImageSheet({
                       aria-label="Título da seção de destaque"
                       value={catalogFeaturedTitle}
                       onChange={(e) => setCatalogFeaturedTitle(e.target.value)}
-                      placeholder="Lançamentos"
+                      placeholder={catalogCondition === 'seminovo' ? 'Destaques' : 'Lançamentos'}
                       className="min-h-[36px] w-40 px-2.5 rounded-xl bg-[#09090B] border border-[#D4AF37]/40 text-white text-xs focus:outline-none focus:border-[#D4AF37]"
                     />
                   )}
                 </div>
 
                 {/* Add / Reload controls */}
-                <div className="flex flex-col sm:flex-row gap-2">
-                  <button
-                    type="button"
-                    onClick={handleReloadCatalogFromStock}
-                    className="min-h-[40px] px-3 rounded-xl bg-[#1A1A20] hover:bg-[#24242C] border border-[#D4AF37]/40 text-[#D4AF37] text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
-                  >
-                    <RefreshCw className="w-3.5 h-3.5 shrink-0" />
-                    <span>Puxar lacrados</span>
-                  </button>
+                <div className="flex flex-col sm:flex-row gap-2 flex-wrap">
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => handleReloadCatalogFromStock('lacrado')}
+                      className={`flex-1 sm:flex-none min-h-[40px] px-3 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors ${
+                        catalogCondition === 'lacrado'
+                          ? 'bg-[#1A1A20] border-[#D4AF37]/50 text-[#D4AF37]'
+                          : 'bg-[#09090B] border-[#26262E] hover:border-zinc-500 text-zinc-300'
+                      }`}
+                    >
+                      <RefreshCw className="w-3.5 h-3.5 shrink-0" />
+                      <span>Puxar lacrados</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleReloadCatalogFromStock('seminovo')}
+                      className={`flex-1 sm:flex-none min-h-[40px] px-3 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors ${
+                        catalogCondition === 'seminovo'
+                          ? 'bg-[#1A1A20] border-[#D4AF37]/50 text-[#D4AF37]'
+                          : 'bg-[#09090B] border-[#26262E] hover:border-zinc-500 text-zinc-300'
+                      }`}
+                    >
+                      <RefreshCw className="w-3.5 h-3.5 shrink-0" />
+                      <span>Puxar seminovos</span>
+                    </button>
+                  </div>
 
                   {availableDevices.length > 0 && (
                     <div className="flex-1 flex gap-1.5 min-w-0">
@@ -1582,7 +1687,7 @@ export function QuoteImageSheet({
                         {availableDevices.map((d) => (
                           <option key={d.id} value={d.id}>
                             {formatDeviceModelName(d.model)} {formatStorage(d.storageGb)} ·{' '}
-                            {d.condition === 'lacrado' ? 'Lacrado' : 'Seminovo'}
+                            {d.condition === 'lacrado' ? 'Lacrado' : `Seminovo ${d.batteryHealth}%`}
                           </option>
                         ))}
                       </select>
@@ -1608,7 +1713,15 @@ export function QuoteImageSheet({
                 </div>
 
                 <p className="text-[11px] text-zinc-500">
-                  Separe as cores por vírgula (ex: <span className="text-zinc-300">Azul, Preto, Prata</span>). Toque na estrela para destacar em <span className="text-[#D4AF37]">{catalogFeaturedTitle || 'Lançamentos'}</span>.
+                  {catalogCondition === 'seminovo' ? (
+                    <>
+                      Separe cor e bateria por ponto ou vírgula (ex: <span className="text-zinc-300">Preto · Bat. 92%</span>). Toque na estrela para destacar em <span className="text-[#D4AF37]">{catalogFeaturedTitle || 'Destaques'}</span>.
+                    </>
+                  ) : (
+                    <>
+                      Separe as cores por vírgula (ex: <span className="text-zinc-300">Azul, Preto, Prata</span>). Toque na estrela para destacar em <span className="text-[#D4AF37]">{catalogFeaturedTitle || 'Lançamentos'}</span>.
+                    </>
+                  )}
                 </p>
 
                 {/* Editable Catalog Rows */}
@@ -1690,7 +1803,11 @@ export function QuoteImageSheet({
                           type="text"
                           value={item.colors}
                           onChange={(e) => updateCatalogItem(item.id, { colors: e.target.value })}
-                          placeholder="Cores (ex: Azul, Preto, Prata)"
+                          placeholder={
+                            catalogCondition === 'seminovo'
+                              ? 'Cor · Bateria (ex: Preto · Bat. 92%)'
+                              : 'Cores (ex: Azul, Preto, Prata)'
+                          }
                           className="flex-1 min-w-0 min-h-[36px] px-2.5 rounded-lg bg-[#09090B] border border-[#26262E] text-zinc-200 text-xs focus:outline-none focus:border-[#D4AF37]"
                         />
                         <input

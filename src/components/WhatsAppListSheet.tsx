@@ -398,10 +398,11 @@ export function WhatsAppListSheet({
             <button
               type="button"
               onClick={() => {
-                if (conditionScope === 'lacrado') {
+                if (conditionScope === 'lacrado' || conditionScope === 'seminovo') {
                   onExportImage({
                     mode: 'catalog',
-                    catalogItems: buildCatalogItemsFromDevices(filteredDevices),
+                    catalogCondition: conditionScope,
+                    catalogItems: buildCatalogItemsFromDevices(filteredDevices, conditionScope),
                   });
                   return;
                 }
@@ -434,7 +435,11 @@ export function WhatsAppListSheet({
               className="min-h-[48px] px-3.5 rounded-xl bg-[#1A1A20] hover:bg-[#24242C] border border-[#D4AF37]/40 text-[#D4AF37] font-semibold text-sm flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
             >
               <ImageIcon className="w-4 h-4 shrink-0" />
-              <span>{conditionScope === 'lacrado' ? 'Imagem Tabela' : 'Imagem'}</span>
+              <span>
+                {conditionScope === 'lacrado' || conditionScope === 'seminovo'
+                  ? 'Imagem Tabela'
+                  : 'Imagem'}
+              </span>
             </button>
           )}
           {canShare && (

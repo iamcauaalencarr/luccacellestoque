@@ -4,14 +4,15 @@
 
 :root {
   --bg-canvas: #09090b;
-  --bg-surface: #121216;
-  --bg-elevated: #1a1a20;
-  --border-subtle: #26262e;
-  --text-primary: #ffffff;
+  --bg-surface: #111114;
+  --bg-elevated: #18181d;
+  --border-subtle: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.14);
+  --text-primary: #fafafa;
   --text-secondary: #a1a1aa;
   --accent-gold: #d4af37;
   --accent-gold-hover: #e5c158;
-  --accent-gold-muted: rgba(212, 175, 55, 0.14);
+  --accent-gold-muted: rgba(212, 175, 55, 0.12);
 }
 
 @layer base {
@@ -43,6 +44,11 @@
   select,
   textarea {
     touch-action: manipulation;
+  }
+
+  button,
+  a {
+    transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
   }
 
   button:focus-visible,
@@ -95,6 +101,16 @@
   -webkit-overflow-scrolling: touch;
 }
 
+/* Oculta scrollbar visual mantendo scroll horizontal fluido em mobile */
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
 /* Custom subtle scrollbars */
 ::-webkit-scrollbar {
   width: 6px;
@@ -106,12 +122,12 @@
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #27272a;
+  background: rgba(255, 255, 255, 0.12);
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #3f3f46;
+  background: rgba(255, 255, 255, 0.22);
 }
 
 @media print {

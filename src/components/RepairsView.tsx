@@ -173,11 +173,11 @@ export function RepairsView({
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-5 sm:space-y-6">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div>
-          <h1 className="font-display text-xl sm:text-2xl font-bold text-white">
+      <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3.5">
+        <div className="space-y-1">
+          <h1 className="font-display text-2xl sm:text-[26px] font-bold tracking-tight text-white leading-tight">
             Reparos & Assistência
           </h1>
           <p className="text-xs sm:text-sm text-zinc-400">
@@ -187,7 +187,7 @@ export function RepairsView({
         <button
           type="button"
           onClick={onAddRepair}
-          className="min-h-[46px] px-5 rounded-xl bg-[#D4AF37] hover:bg-[#E5C158] text-black text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors active:scale-[0.98] shrink-0"
+          className="w-full sm:w-auto h-11 px-5 rounded-xl bg-[#D4AF37] hover:bg-[#E5C158] text-black text-sm font-semibold inline-flex items-center justify-center gap-2 transition-all duration-150 active:scale-[0.98] shrink-0 shadow-sm shadow-[#D4AF37]/15"
         >
           <Plus className="w-4 h-4 stroke-[2.5]" />
           <span>Nova OS</span>
@@ -195,37 +195,41 @@ export function RepairsView({
       </div>
 
       {/* Compact KPI Strip */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
         <button
           type="button"
           onClick={() => setFilter('abertos')}
-          className={`rounded-xl border p-3.5 text-left transition-colors ${
+          className={`rounded-2xl border p-4 text-left transition-all duration-150 active:scale-[0.99] ${
             filter === 'abertos'
-              ? 'bg-[#D4AF37]/12 border-[#D4AF37]/45'
-              : 'bg-[#121216] border-[#26262E] hover:border-zinc-600'
+              ? 'bg-[#D4AF37]/[0.08] border-[#D4AF37]/45'
+              : 'bg-[#111114] border-white/[0.07] hover:border-white/[0.15]'
           }`}
         >
-          <div className="flex items-center justify-between text-zinc-400 mb-1">
-            <span className="text-[11px] font-medium">Em aberto</span>
+          <div className="flex items-center justify-between text-zinc-400 mb-1.5">
+            <span className="text-xs font-medium">Em aberto</span>
             <Wrench className="w-3.5 h-3.5 text-[#D4AF37]" />
           </div>
-          <p className="font-mono-tabular text-2xl font-bold text-white">{counts.abertos}</p>
+          <p className="font-mono-tabular text-2xl font-bold text-white tracking-tight">
+            {counts.abertos}
+          </p>
         </button>
 
         <button
           type="button"
           onClick={() => setFilter('prontos')}
-          className={`rounded-xl border p-3.5 text-left transition-colors ${
+          className={`rounded-2xl border p-4 text-left transition-all duration-150 active:scale-[0.99] ${
             filter === 'prontos'
-              ? 'bg-emerald-500/12 border-emerald-500/45'
-              : 'bg-[#121216] border-[#26262E] hover:border-zinc-600'
+              ? 'bg-emerald-500/[0.09] border-emerald-500/40'
+              : 'bg-[#111114] border-white/[0.07] hover:border-white/[0.15]'
           }`}
         >
-          <div className="flex items-center justify-between text-zinc-400 mb-1">
-            <span className="text-[11px] font-medium">Prontos</span>
+          <div className="flex items-center justify-between text-zinc-400 mb-1.5">
+            <span className="text-xs font-medium">Prontos</span>
             <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
           </div>
-          <p className="font-mono-tabular text-2xl font-bold text-emerald-300">{counts.prontos}</p>
+          <p className="font-mono-tabular text-2xl font-bold text-emerald-300 tracking-tight">
+            {counts.prontos}
+          </p>
         </button>
 
         <button
@@ -234,17 +238,17 @@ export function RepairsView({
             setFilter((prev) => (prev === 'aguardando_peca' ? 'abertos' : 'aguardando_peca'))
           }
           aria-pressed={filter === 'aguardando_peca'}
-          className={`rounded-xl border p-3.5 text-left transition-colors ${
+          className={`rounded-2xl border p-4 text-left transition-all duration-150 active:scale-[0.99] ${
             filter === 'aguardando_peca'
-              ? 'bg-amber-500/12 border-amber-500/45'
-              : 'bg-[#121216] border-[#26262E] hover:border-zinc-600'
+              ? 'bg-amber-500/[0.09] border-amber-500/40'
+              : 'bg-[#111114] border-white/[0.07] hover:border-white/[0.15]'
           }`}
         >
-          <div className="flex items-center justify-between text-zinc-400 mb-1">
-            <span className="text-[11px] font-medium">Aguard. peça</span>
+          <div className="flex items-center justify-between text-zinc-400 mb-1.5">
+            <span className="text-xs font-medium">Aguard. peça</span>
             <Clock className="w-3.5 h-3.5 text-amber-400" />
           </div>
-          <p className="font-mono-tabular text-2xl font-bold text-amber-300">
+          <p className="font-mono-tabular text-2xl font-bold text-amber-300 tracking-tight">
             {counts.aguardandoPeca}
           </p>
         </button>
@@ -252,17 +256,19 @@ export function RepairsView({
         <button
           type="button"
           onClick={() => setFilter('entregues')}
-          className={`rounded-xl border p-3.5 text-left transition-colors ${
+          className={`rounded-2xl border p-4 text-left transition-all duration-150 active:scale-[0.99] ${
             filter === 'entregues'
-              ? 'bg-zinc-700/25 border-zinc-500/60'
-              : 'bg-[#121216] border-[#26262E] hover:border-zinc-600'
+              ? 'bg-white/[0.07] border-white/[0.22]'
+              : 'bg-[#111114] border-white/[0.07] hover:border-white/[0.15]'
           }`}
         >
-          <div className="flex items-center justify-between text-zinc-400 mb-1">
-            <span className="text-[11px] font-medium">Entregues</span>
+          <div className="flex items-center justify-between text-zinc-400 mb-1.5">
+            <span className="text-xs font-medium">Entregues</span>
             <Check className="w-3.5 h-3.5 text-zinc-400" />
           </div>
-          <p className="font-mono-tabular text-2xl font-bold text-zinc-200">{counts.entregues}</p>
+          <p className="font-mono-tabular text-2xl font-bold text-zinc-100 tracking-tight">
+            {counts.entregues}
+          </p>
         </button>
       </div>
 
@@ -275,21 +281,21 @@ export function RepairsView({
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Buscar por OS, cliente, telefone, modelo ou defeito..."
-            className="w-full min-h-[46px] pl-10 pr-11 rounded-xl bg-[#121216] border border-[#26262E] text-white placeholder:text-zinc-500 text-base sm:text-sm focus:outline-none focus:border-[#D4AF37]"
+            className="w-full h-11 pl-10 pr-11 rounded-xl bg-[#111114] border border-white/[0.08] text-white placeholder:text-zinc-500 text-base sm:text-sm focus:outline-none focus:border-[#D4AF37]/70 focus:ring-2 focus:ring-[#D4AF37]/15 transition-all"
           />
           {search && (
             <button
               type="button"
               onClick={() => setSearch('')}
               aria-label="Limpar busca"
-              className="absolute right-1 top-1/2 -translate-y-1/2 min-w-[44px] min-h-[44px] flex items-center justify-center text-zinc-400 hover:text-white"
+              className="absolute right-0.5 top-1/2 -translate-y-1/2 w-10 h-10 flex items-center justify-center text-zinc-400 hover:text-white rounded-lg"
             >
               <X className="w-4 h-4" />
             </button>
           )}
         </div>
 
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 md:pb-0">
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar -mx-4 px-4 sm:mx-0 sm:px-0">
           {(
             [
               { id: 'abertos', label: 'Abertos', count: counts.abertos },
@@ -304,13 +310,13 @@ export function RepairsView({
               key={item.id}
               type="button"
               onClick={() => setFilter(item.id)}
-              className={`min-h-[40px] px-3 rounded-xl text-xs font-medium whitespace-nowrap transition-colors border ${
+              className={`h-9 px-3 rounded-lg text-xs whitespace-nowrap shrink-0 transition-all duration-150 ring-1 ring-inset ${
                 filter === item.id
-                  ? 'bg-[#D4AF37] text-black border-[#D4AF37] font-semibold'
-                  : 'bg-[#121216] text-zinc-400 border-[#26262E] hover:text-white'
+                  ? 'bg-[#D4AF37]/[0.14] text-[#F0D372] ring-[#D4AF37]/35 font-semibold'
+                  : 'bg-[#111114] text-zinc-400 ring-white/[0.07] hover:text-white hover:ring-white/[0.16] font-medium'
               }`}
             >
-              {item.label} <span className="opacity-75 font-mono-tabular">({item.count})</span>
+              {item.label} <span className="opacity-70 font-mono-tabular">({item.count})</span>
             </button>
           ))}
         </div>
@@ -318,24 +324,24 @@ export function RepairsView({
 
       {/* Repair Cards */}
       {loading ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 sm:gap-4">
           {[1, 2, 3].map((n) => (
             <div
               key={n}
-              className="h-40 rounded-2xl bg-[#121216] border border-[#26262E] animate-pulse"
+              className="h-44 rounded-2xl bg-[#111114] border border-white/[0.07] animate-pulse"
             />
           ))}
         </div>
       ) : filteredRepairs.length === 0 ? (
-        <div className="rounded-2xl bg-[#121216] border border-[#26262E] p-10 text-center space-y-3">
-          <div className="w-12 h-12 mx-auto rounded-2xl bg-[#1A1A20] border border-[#26262E] flex items-center justify-center text-[#D4AF37]">
+        <div className="rounded-2xl bg-[#111114] border border-white/[0.07] p-10 text-center space-y-3">
+          <div className="w-12 h-12 mx-auto rounded-2xl bg-white/[0.04] ring-1 ring-inset ring-white/[0.08] flex items-center justify-center text-[#D4AF37]">
             <Wrench className="w-5 h-5" />
           </div>
           <div className="space-y-1">
             <h2 className="font-display text-base font-semibold text-white">
               Nenhuma ordem de serviço aqui
             </h2>
-            <p className="text-xs text-zinc-400 max-w-sm mx-auto">
+            <p className="text-xs sm:text-sm text-zinc-400 max-w-sm mx-auto">
               {search
                 ? 'Tente ajustar o termo de busca ou o filtro selecionado.'
                 : 'Abra uma nova OS para gerar o link exclusivo de acompanhamento para o cliente.'}
@@ -345,7 +351,7 @@ export function RepairsView({
             <button
               type="button"
               onClick={onAddRepair}
-              className="mt-2 min-h-[42px] px-4 rounded-xl bg-[#D4AF37] hover:bg-[#E5C158] text-black text-xs font-semibold inline-flex items-center gap-1.5"
+              className="mt-2 h-10 px-4 rounded-xl bg-[#D4AF37] hover:bg-[#E5C158] text-black text-xs font-semibold inline-flex items-center gap-1.5 transition-all active:scale-[0.98]"
             >
               <Plus className="w-4 h-4" />
               <span>Abrir primeira OS</span>
@@ -353,7 +359,7 @@ export function RepairsView({
           )}
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 sm:gap-4">
           {filteredRepairs.map((repair) => {
             const displayedPrice = repair.finalPrice ?? repair.estimatedPrice;
             const nextStatus = NEXT_REPAIR_STATUS[repair.status];
@@ -379,12 +385,12 @@ export function RepairsView({
               <article
                 key={repair.id}
                 onClick={() => onSelectRepair(repair)}
-                className="group cursor-pointer rounded-2xl bg-[#121216] hover:bg-[#16161C] border border-[#26262E] hover:border-[#D4AF37]/40 p-4 space-y-3 transition-all"
+                className="group cursor-pointer rounded-2xl bg-[#111114] hover:bg-[#151519] border border-white/[0.07] hover:border-white/[0.15] p-4 sm:p-5 space-y-3.5 transition-all duration-150"
               >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="space-y-1 min-w-0">
+                <div className="flex items-start justify-between gap-2.5">
+                  <div className="space-y-1.5 min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <span className="font-mono-tabular text-[11px] font-bold px-2 py-0.5 rounded-md bg-[#D4AF37]/15 border border-[#D4AF37]/30 text-[#D4AF37]">
+                      <span className="font-mono-tabular text-[11px] font-bold px-2 py-0.5 rounded-md bg-[#D4AF37]/[0.12] text-[#EED06B]">
                         {repair.orderCode}
                       </span>
                       <RepairStatusBadge status={repair.status} compact />
@@ -404,13 +410,13 @@ export function RepairsView({
 
                   <div className="text-right shrink-0">
                     {displayedPrice !== undefined && displayedPrice > 0 ? (
-                      <p className="font-mono-tabular text-sm font-bold text-[#D4AF37]">
+                      <p className="font-mono-tabular text-sm font-bold text-[#EED06B]">
                         {formatBRL(displayedPrice)}
                       </p>
                     ) : (
-                      <p className="text-[11px] text-zinc-500">Orçamento</p>
+                      <p className="text-xs text-zinc-500">Orçamento</p>
                     )}
-                    <p className="text-[10px] text-zinc-500 mt-0.5">
+                    <p className="text-[11px] text-zinc-500 mt-0.5 font-mono-tabular">
                       {formatShortDate(repair.createdAt)}
                     </p>
                   </div>
@@ -420,11 +426,11 @@ export function RepairsView({
                   {repair.problemDescription}
                 </p>
 
-                <div className="pt-2 border-t border-[#26262E] flex items-center gap-2 flex-wrap">
+                <div className="pt-3 border-t border-white/[0.06] flex items-center gap-2 flex-wrap">
                   <button
                     type="button"
                     onClick={(e) => handleCopyLink(repair, e)}
-                    className="min-h-[36px] px-3 rounded-lg bg-[#1A1A20] hover:bg-[#25252E] border border-[#26262E] text-zinc-200 text-xs font-medium inline-flex items-center gap-1.5 transition-colors"
+                    className="h-9 px-3 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] ring-1 ring-inset ring-white/[0.07] text-zinc-200 text-xs font-medium inline-flex items-center gap-1.5 transition-all duration-150 active:scale-[0.97]"
                   >
                     {canShareUrl ? (
                       isCopied ? (
@@ -452,10 +458,10 @@ export function RepairsView({
                       target="_blank"
                       rel="noopener noreferrer"
                       onClick={(e) => e.stopPropagation()}
-                      className={`min-h-[36px] px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
+                      className={`h-9 px-3 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition-all duration-150 active:scale-[0.97] ${
                         repair.status === 'pronto'
                           ? 'bg-emerald-500 hover:bg-emerald-400 text-black'
-                          : 'bg-emerald-600/20 hover:bg-emerald-600/35 border border-emerald-500/35 text-emerald-300'
+                          : 'bg-emerald-500/[0.12] hover:bg-emerald-500/[0.2] ring-1 ring-inset ring-emerald-500/30 text-emerald-300'
                       }`}
                     >
                       <MessageCircle className="w-3.5 h-3.5" />
@@ -468,7 +474,7 @@ export function RepairsView({
                       type="button"
                       disabled={isAdvancing}
                       onClick={(e) => handleQuickAdvance(repair, nextStatus, e)}
-                      className="ml-auto min-h-[36px] px-3 rounded-lg bg-[#D4AF37]/15 hover:bg-[#D4AF37]/25 border border-[#D4AF37]/35 text-[#E5C158] text-xs font-semibold transition-colors disabled:opacity-60"
+                      className="ml-auto h-9 px-3.5 rounded-xl bg-[#D4AF37]/[0.14] hover:bg-[#D4AF37]/[0.22] ring-1 ring-inset ring-[#D4AF37]/30 text-[#F0D372] text-xs font-semibold transition-all duration-150 disabled:opacity-60 active:scale-[0.97]"
                     >
                       {isAdvancing
                         ? '...'

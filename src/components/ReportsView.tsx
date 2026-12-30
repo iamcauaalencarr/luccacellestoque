@@ -412,10 +412,10 @@ export function ReportsView({
   return (
     <div className="space-y-6">
       {/* Header + SubTab / Period Selector */}
-      <div className="flex flex-col gap-3">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-          <div>
-            <h1 className="font-display text-xl sm:text-2xl font-bold text-white">
+      <div className="flex flex-col gap-4">
+        <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3.5">
+          <div className="space-y-1">
+            <h1 className="font-display text-2xl sm:text-[26px] font-bold tracking-tight text-white leading-tight">
               {subTab === 'resumo' ? 'Relatórios em Tempo Real' : 'Clientes e Garantias'}
             </h1>
             <p className="text-xs sm:text-sm text-zinc-400">
@@ -425,12 +425,14 @@ export function ReportsView({
             </p>
           </div>
 
-          <div className="grid grid-cols-2 gap-1 p-1 bg-[#121216] border border-[#26262E] rounded-xl sm:w-auto shrink-0">
+          <div className="grid grid-cols-2 gap-1 p-1 bg-[#111114] border border-white/[0.07] rounded-xl sm:w-auto shrink-0">
             <button
               type="button"
               onClick={() => setSubTab('resumo')}
-              className={`min-h-[40px] px-3 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
-                subTab === 'resumo' ? 'bg-[#D4AF37] text-black' : 'text-zinc-400 hover:text-white'
+              className={`h-9 px-3.5 rounded-lg text-xs font-semibold transition-all duration-150 whitespace-nowrap ${
+                subTab === 'resumo'
+                  ? 'bg-white/[0.11] text-white shadow-sm'
+                  : 'text-zinc-400 hover:text-zinc-200'
               }`}
             >
               Vendas & Estoque
@@ -438,8 +440,10 @@ export function ReportsView({
             <button
               type="button"
               onClick={() => setSubTab('clientes')}
-              className={`min-h-[40px] px-3 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
-                subTab === 'clientes' ? 'bg-[#D4AF37] text-black' : 'text-zinc-400 hover:text-white'
+              className={`h-9 px-3.5 rounded-lg text-xs font-semibold transition-all duration-150 whitespace-nowrap ${
+                subTab === 'clientes'
+                  ? 'bg-white/[0.11] text-white shadow-sm'
+                  : 'text-zinc-400 hover:text-zinc-200'
               }`}
             >
               Clientes ({customers.length})
@@ -448,7 +452,7 @@ export function ReportsView({
         </div>
 
         {subTab === 'resumo' && (
-          <div className="grid grid-cols-4 gap-1 p-1 bg-[#121216] border border-[#26262E] rounded-xl sm:w-fit">
+          <div className="grid grid-cols-4 gap-1 p-1 bg-[#111114] border border-white/[0.07] rounded-xl sm:w-fit">
             {(
               [
                 { id: 'hoje', label: 'Hoje' },
@@ -461,8 +465,10 @@ export function ReportsView({
                 key={item.id}
                 type="button"
                 onClick={() => setPeriod(item.id)}
-                className={`min-h-[38px] px-2.5 sm:px-3.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
-                  period === item.id ? 'bg-[#D4AF37] text-black' : 'text-zinc-400 hover:text-white'
+                className={`h-9 px-3 sm:px-3.5 rounded-lg text-xs transition-all duration-150 whitespace-nowrap ${
+                  period === item.id
+                    ? 'bg-[#D4AF37]/[0.14] text-[#F0D372] ring-1 ring-inset ring-[#D4AF37]/30 font-semibold'
+                    : 'text-zinc-400 hover:text-zinc-200 font-medium'
                 }`}
               >
                 {item.label}
@@ -616,7 +622,7 @@ export function ReportsView({
       ) : (
         <>
           {/* SECTION 1: Comparativo Lacrados vs Seminovos em Estoque */}
-          <section className="bg-[#121216] border border-[#26262E] rounded-2xl p-4 sm:p-6 space-y-4">
+          <section className="bg-[#111114] border border-white/[0.07] rounded-2xl p-5 sm:p-6 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
                 <Layers className="w-4 h-4 text-[#D4AF37] shrink-0" />
@@ -728,7 +734,7 @@ export function ReportsView({
           </section>
 
           {/* SECTION 2: Desempenho por Usuário em Tempo Real */}
-          <section className="bg-[#121216] border border-[#26262E] rounded-2xl p-4 sm:p-6 space-y-4">
+          <section className="bg-[#111114] border border-white/[0.07] rounded-2xl p-5 sm:p-6 space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
               <div className="flex items-center gap-2.5">
                 <Users className="w-4 h-4 text-[#D4AF37]" />
@@ -794,7 +800,7 @@ export function ReportsView({
           </section>
 
           {/* SECTION 3: Resumo por Forma de Pagamento */}
-          <section className="bg-[#121216] border border-[#26262E] rounded-2xl p-4 sm:p-6 space-y-4">
+          <section className="bg-[#111114] border border-white/[0.07] rounded-2xl p-5 sm:p-6 space-y-4">
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div className="space-y-0.5">
                 <div className="flex items-center gap-2.5">
@@ -832,7 +838,7 @@ export function ReportsView({
           </section>
 
           {/* SECTION 4: Histórico Detalhado de Vendas */}
-          <section className="bg-[#121216] border border-[#26262E] rounded-2xl p-4 sm:p-6 space-y-4">
+          <section className="bg-[#111114] border border-white/[0.07] rounded-2xl p-5 sm:p-6 space-y-4">
             <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
               <div className="flex items-center gap-2.5">
                 <BarChart3 className="w-4 h-4 text-[#D4AF37] shrink-0" />
@@ -847,7 +853,7 @@ export function ReportsView({
                     aria-label="Filtrar por vendedor"
                     value={selectedSellerId}
                     onChange={(e) => setSelectedSellerId(e.target.value)}
-                    className="w-full sm:w-auto min-h-[44px] px-3 rounded-xl bg-[#09090B] border border-[#26262E] text-base sm:text-xs text-white focus:outline-none focus:border-[#D4AF37]"
+                    className="w-full sm:w-auto h-10 px-3 rounded-xl bg-[#0B0B0E] border border-white/[0.08] text-base sm:text-xs text-zinc-100 focus:outline-none focus:border-[#D4AF37]/70"
                   >
                     <option value="todos">Todos os vendedores</option>
                     {sellerBreakdown.map((s) => (
@@ -862,7 +868,7 @@ export function ReportsView({
                   <button
                     type="button"
                     onClick={handleExportCsv}
-                    className="min-h-[44px] px-3.5 rounded-xl bg-[#1A1A20] hover:bg-[#24242C] text-zinc-200 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
+                    className="h-10 px-3.5 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] ring-1 ring-inset ring-white/[0.08] text-zinc-200 text-xs font-semibold flex items-center justify-center gap-1.5 transition-all duration-150 whitespace-nowrap shrink-0 active:scale-[0.97]"
                   >
                     <Download className="w-3.5 h-3.5 text-[#D4AF37] shrink-0" />
                     <span>Exportar CSV</span>

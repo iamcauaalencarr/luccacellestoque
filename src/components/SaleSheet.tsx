@@ -350,16 +350,6 @@ export function SaleSheet({
 
     const cleanCustomerName = formatTitleName(customerName);
     const cleanCustomerPhone = formatPhoneBR(customerPhone);
-    const phoneDigits = cleanCustomerPhone.replace(/\D/g, '');
-
-    if (settings.requireCustomerOnSale && cleanCustomerName.length < 2) {
-      onError('Informe o nome do cliente para concluir a baixa.');
-      return;
-    }
-    if (settings.requireCustomerPhoneOnSale && phoneDigits.length < 10) {
-      onError('Informe o telefone/WhatsApp do cliente para concluir a baixa.');
-      return;
-    }
 
     const trimmedWarranty = warrantyDays.trim();
     const parsedWarranty = trimmedWarranty === '' ? undefined : Number(trimmedWarranty);
@@ -837,7 +827,7 @@ export function SaleSheet({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <div className="space-y-1.5">
                 <label htmlFor="baixa-customer-name" className="block text-xs font-medium text-zinc-400">
-                  Cliente {settings.requireCustomerOnSale ? '*' : '(opcional)'}
+                  Cliente (opcional)
                 </label>
                 <input
                   id="baixa-customer-name"
@@ -848,13 +838,12 @@ export function SaleSheet({
                   onChange={(e) => setCustomerName(e.target.value)}
                   onBlur={() => setCustomerName((v) => formatTitleName(v))}
                   placeholder="Nome do cliente"
-                  required={Boolean(settings.requireCustomerOnSale)}
                   className="w-full min-h-[44px] px-3 rounded-xl bg-[#09090B] border border-[#26262E] text-white placeholder:text-zinc-600 text-base sm:text-sm focus:outline-none focus:border-[#D4AF37]"
                 />
               </div>
               <div className="space-y-1.5">
                 <label htmlFor="baixa-customer-phone" className="block text-xs font-medium text-zinc-400">
-                  WhatsApp {settings.requireCustomerPhoneOnSale ? '*' : '(opcional)'}
+                  WhatsApp (opcional)
                 </label>
                 <input
                   id="baixa-customer-phone"
@@ -865,7 +854,6 @@ export function SaleSheet({
                   onChange={(e) => setCustomerPhone(e.target.value)}
                   onBlur={() => setCustomerPhone((v) => formatPhoneBR(v))}
                   placeholder="(11) 99999-9999"
-                  required={Boolean(settings.requireCustomerPhoneOnSale)}
                   className="w-full min-h-[44px] px-3 rounded-xl bg-[#09090B] border border-[#26262E] text-white font-mono-tabular placeholder:text-zinc-600 text-base sm:text-sm focus:outline-none focus:border-[#D4AF37]"
                 />
               </div>

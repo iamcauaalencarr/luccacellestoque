@@ -350,35 +350,25 @@ function MainShell() {
     setQuoteImageOpen(true);
   };
 
-  const desktopNavItems: NavEntry[] = isAdmin
+  const primaryDesktopTabs: NavEntry[] = [
+    { kind: 'tab', id: 'estoque', label: 'Estoque', icon: Smartphone },
+    {
+      kind: 'tab',
+      id: 'reparos',
+      label: 'Reparos',
+      icon: Wrench,
+      badge: openRepairsCount > 0 ? openRepairsCount : undefined,
+    },
+    { kind: 'tab', id: 'relatorios', label: 'Relatórios', icon: BarChart3 },
+  ];
+
+  const systemDesktopTabs: NavEntry[] = isAdmin
     ? [
-        { kind: 'tab', id: 'estoque', label: 'Estoque', icon: Smartphone },
-        {
-          kind: 'tab',
-          id: 'reparos',
-          label: 'Reparos',
-          icon: Wrench,
-          badge: openRepairsCount > 0 ? openRepairsCount : undefined,
-        },
-        { kind: 'tab', id: 'relatorios', label: 'Relatórios', icon: BarChart3 },
-        { kind: 'action', id: 'simular', label: 'Simular', icon: Calculator },
         { kind: 'tab', id: 'equipe', label: 'Equipe', icon: Users },
         { kind: 'tab', id: 'auditoria', label: 'Auditoria', icon: History },
         { kind: 'tab', id: 'config', label: 'Configurações', icon: Settings },
       ]
-    : [
-        { kind: 'tab', id: 'estoque', label: 'Estoque', icon: Smartphone },
-        {
-          kind: 'tab',
-          id: 'reparos',
-          label: 'Reparos',
-          icon: Wrench,
-          badge: openRepairsCount > 0 ? openRepairsCount : undefined,
-        },
-        { kind: 'tab', id: 'relatorios', label: 'Relatórios', icon: BarChart3 },
-        { kind: 'action', id: 'simular', label: 'Simular', icon: Calculator },
-        { kind: 'tab', id: 'config', label: 'Configurações', icon: Settings },
-      ];
+    : [{ kind: 'tab', id: 'config', label: 'Configurações', icon: Settings }];
 
   const mobileNavItems: NavEntry[] = isAdmin
     ? [
@@ -408,109 +398,158 @@ function MainShell() {
         { kind: 'tab', id: 'config', label: 'Config.', icon: Settings },
       ];
 
+  const userInitials = (profile.displayName || profile.username || 'LC')
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase() || '')
+    .join('');
+
   return (
     <>
       <div className="print:hidden min-h-dvh bg-[#09090B] text-white flex flex-col lg:flex-row">
-        <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:fixed lg:inset-y-0 lg:left-0 bg-[#0D0D11] border-r border-[#26262E] p-5 justify-between z-30 overflow-y-auto">
+        <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:fixed lg:inset-y-0 lg:left-0 bg-[#0C0C0F] border-r border-white/[0.07] px-4 py-6 justify-between z-30 overflow-y-auto">
           <div className="space-y-7">
             <div className="px-2 space-y-1 overflow-hidden">
-              <StoreBrand name={settings.storeName} className="text-xl flex" logoSize={26} />
+              <StoreBrand name={settings.storeName} className="text-[19px] flex" logoSize={26} />
               {settings.storeTagline && (
                 <p className="text-xs text-zinc-500 truncate pl-8">{settings.storeTagline}</p>
               )}
             </div>
 
-            <nav className="space-y-1" aria-label="Navegação principal">
-              {desktopNavItems.map((item) => {
-                const Icon = item.icon;
-                if (item.kind === 'action') {
+            <nav className="space-y-5" aria-label="Navegação principal">
+              <div className="space-y-1">
+                {primaryDesktopTabs.map((item) => {
+                  if (item.kind !== 'tab') return null;
+                  const Icon = item.icon;
+                  const active = activeTab === item.id;
                   return (
                     <button
                       key={item.id}
                       type="button"
-                      onClick={() => openSimulator(null)}
-                      className={`w-full min-h-[44px] px-3.5 rounded-xl text-sm font-medium flex items-center gap-3 transition-colors whitespace-nowrap ${
-                        simulatorOpen
-                          ? 'bg-[#D4AF37]/20 text-[#D4AF37] border border-[#D4AF37]/40 font-semibold'
-                          : 'text-[#D4AF37] hover:bg-[#16161C]'
+                      onClick={() => setActiveTab(item.id)}
+                      className={`group relative w-full h-11 px-3 rounded-xl text-sm flex items-center gap-3 transition-all duration-150 whitespace-nowrap active:scale-[0.99] ${
+                        active
+                          ? 'bg-[#D4AF37]/[0.12] text-[#F0D372] font-semibold ring-1 ring-inset ring-[#D4AF37]/25'
+                          : 'text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.04] font-medium'
                       }`}
                     >
-                      <Icon className="w-4 h-4 shrink-0" />
-                      <span>{item.label}</span>
+                      <Icon
+                        className={`w-[18px] h-[18px] shrink-0 transition-colors ${
+                          active ? 'text-[#D4AF37]' : 'text-zinc-500 group-hover:text-zinc-300'
+                        }`}
+                      />
+                      <span className="flex-1 text-left truncate">{item.label}</span>
+                      {item.badge !== undefined && (
+                        <span
+                          className={`text-[11px] font-mono-tabular font-semibold px-1.5 py-0.5 rounded-md leading-none ${
+                            active
+                              ? 'bg-[#D4AF37]/20 text-[#F0D372]'
+                              : 'bg-white/[0.06] text-zinc-300'
+                          }`}
+                        >
+                          {item.badge}
+                        </span>
+                      )}
                     </button>
                   );
-                }
-                const active = activeTab === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => setActiveTab(item.id)}
-                    className={`w-full min-h-[44px] px-3.5 rounded-xl text-sm font-medium flex items-center gap-3 transition-colors whitespace-nowrap ${
-                      active
-                        ? 'bg-[#D4AF37] text-black font-semibold'
-                        : 'text-zinc-400 hover:text-white hover:bg-[#16161C]'
-                    }`}
-                  >
-                    <Icon className="w-4 h-4 shrink-0" />
-                    <span className="flex-1 text-left">{item.label}</span>
-                    {item.badge !== undefined && (
-                      <span
-                        className={`text-[10px] font-mono-tabular font-bold px-1.5 py-0.5 rounded-full ${
-                          active ? 'bg-black/20 text-black' : 'bg-[#D4AF37]/20 text-[#D4AF37]'
+                })}
+              </div>
+
+              <div>
+                <button
+                  type="button"
+                  onClick={() => openSimulator(null)}
+                  className={`w-full h-11 px-3 rounded-xl text-sm font-semibold flex items-center gap-3 transition-all duration-150 whitespace-nowrap active:scale-[0.98] ${
+                    simulatorOpen
+                      ? 'bg-[#E5C158] text-black shadow-sm shadow-[#D4AF37]/20'
+                      : 'bg-[#D4AF37]/[0.12] hover:bg-[#D4AF37]/[0.18] text-[#EED06B] ring-1 ring-inset ring-[#D4AF37]/30'
+                  }`}
+                >
+                  <Calculator className="w-[18px] h-[18px] shrink-0" />
+                  <span className="flex-1 text-left">Simular Venda</span>
+                </button>
+              </div>
+
+              <div className="pt-4 border-t border-white/[0.06] space-y-1">
+                {systemDesktopTabs.map((item) => {
+                  if (item.kind !== 'tab') return null;
+                  const Icon = item.icon;
+                  const active = activeTab === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => setActiveTab(item.id)}
+                      className={`group w-full h-11 px-3 rounded-xl text-sm flex items-center gap-3 transition-all duration-150 whitespace-nowrap active:scale-[0.99] ${
+                        active
+                          ? 'bg-[#D4AF37]/[0.12] text-[#F0D372] font-semibold ring-1 ring-inset ring-[#D4AF37]/25'
+                          : 'text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.04] font-medium'
+                      }`}
+                    >
+                      <Icon
+                        className={`w-[18px] h-[18px] shrink-0 transition-colors ${
+                          active ? 'text-[#D4AF37]' : 'text-zinc-500 group-hover:text-zinc-300'
                         }`}
-                      >
-                        {item.badge}
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
+                      />
+                      <span className="flex-1 text-left truncate">{item.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
             </nav>
           </div>
 
-          <div className="pt-4 border-t border-[#26262E] space-y-3">
-            <div className="px-2">
-              <p className="text-sm font-medium text-white truncate">{profile.displayName}</p>
-              <p className="text-xs text-zinc-400 font-mono-tabular truncate">
-                @{profile.username} · {isAdmin ? 'Admin' : 'Vendedor'}
-              </p>
+          <div className="pt-4 border-t border-white/[0.07] space-y-3">
+            <div className="flex items-center gap-3 px-1.5">
+              <div
+                aria-hidden="true"
+                className="w-9 h-9 rounded-xl bg-white/[0.06] ring-1 ring-inset ring-white/[0.1] flex items-center justify-center text-xs font-display font-bold text-[#EED06B] shrink-0"
+              >
+                {userInitials}
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-medium text-zinc-100 truncate leading-tight">
+                  {profile.displayName}
+                </p>
+                <p className="text-xs text-zinc-500 font-mono-tabular truncate mt-0.5">
+                  @{profile.username} · {isAdmin ? 'Admin' : 'Vendedor'}
+                </p>
+              </div>
             </div>
             <button
               type="button"
               onClick={() => signOut()}
-              className="w-full min-h-[44px] px-3.5 rounded-xl bg-[#16161C] hover:bg-[#22222A] text-zinc-300 hover:text-white text-xs font-medium flex items-center gap-2.5 transition-colors whitespace-nowrap"
+              className="w-full h-10 px-3 rounded-xl bg-white/[0.03] hover:bg-white/[0.08] ring-1 ring-inset ring-white/[0.08] text-zinc-300 hover:text-white text-xs font-medium flex items-center justify-center gap-2 transition-all duration-150 whitespace-nowrap active:scale-[0.98]"
             >
-              <LogOut className="w-4 h-4 shrink-0" />
-              <span>Sair</span>
+              <LogOut className="w-3.5 h-3.5 shrink-0" />
+              <span>Sair da conta</span>
             </button>
           </div>
         </aside>
 
-        <header className="lg:hidden sticky top-0 z-30 pt-safe bg-[#09090B]/92 backdrop-blur-md border-b border-[#26262E]">
-          <div className="h-12 px-3.5 flex items-center justify-between gap-3">
+        <header className="lg:hidden sticky top-0 z-30 pt-safe bg-[#09090B]/88 backdrop-blur-xl border-b border-white/[0.07]">
+          <div className="h-12 px-4 flex items-center justify-between gap-3">
             <StoreBrand
               name={settings.storeName}
-              className="text-base sm:text-lg shrink-0 max-w-[54vw]"
+              className="text-base shrink-0 max-w-[60vw]"
               logoSize={22}
             />
 
-            <div className="flex items-center gap-1 shrink-0">
-              <button
-                type="button"
-                onClick={() => signOut()}
-                aria-label="Sair da conta"
-                className="min-h-[44px] px-2.5 rounded-xl text-xs text-zinc-300 hover:text-white hover:bg-[#16161C] flex items-center gap-1.5 transition-colors whitespace-nowrap active:scale-[0.97]"
-              >
-                <LogOut className="w-4 h-4 text-zinc-400 shrink-0" />
-                <span className="font-medium">Sair</span>
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={() => signOut()}
+              aria-label="Sair da conta"
+              className="h-9 px-3 rounded-lg bg-white/[0.04] hover:bg-white/[0.09] ring-1 ring-inset ring-white/[0.08] text-xs font-medium text-zinc-200 hover:text-white flex items-center gap-1.5 transition-all duration-150 whitespace-nowrap shrink-0 active:scale-[0.97]"
+            >
+              <LogOut className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+              <span>Sair</span>
+            </button>
           </div>
         </header>
 
-        <main className="flex-1 lg:pl-64 pb-[calc(4.75rem+env(safe-area-inset-bottom))] lg:pb-10">
-          <div className="max-w-7xl mx-auto px-3.5 sm:px-6 lg:px-8 py-4 sm:py-7">
+        <main className="flex-1 lg:pl-64 pb-[calc(5.25rem+env(safe-area-inset-bottom))] lg:pb-12">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-10 py-5 sm:py-8">
             {activeTab === 'estoque' && (
               <InventoryView
                 devices={devices}
@@ -602,10 +641,10 @@ function MainShell() {
 
         <nav
           aria-label="Navegação inferior"
-          className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-[#09090B]/95 backdrop-blur-md border-t border-[#26262E] pb-safe"
+          className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-[#0B0B0E]/92 backdrop-blur-xl border-t border-white/[0.08] pb-safe"
         >
           <div
-            className={`grid h-14 items-center ${
+            className={`grid h-[60px] items-stretch px-1 ${
               mobileNavItems.length === 5
                 ? 'grid-cols-5'
                 : mobileNavItems.length === 4
@@ -624,18 +663,20 @@ function MainShell() {
                     type="button"
                     onClick={() => setMoreMenuOpen(true)}
                     aria-label="Mais opções"
-                    className={`relative min-h-[44px] px-0.5 flex flex-col items-center justify-center gap-0.5 transition-colors active:scale-95 ${
-                      moreActive ? 'text-[#D4AF37]' : 'text-zinc-500 hover:text-zinc-200'
+                    className={`relative min-h-[44px] flex flex-col items-center justify-center gap-1 transition-all duration-150 active:scale-95 ${
+                      moreActive ? 'text-[#EED06B]' : 'text-zinc-500 hover:text-zinc-200'
                     }`}
                   >
                     {moreActive && (
                       <span
                         aria-hidden="true"
-                        className="absolute top-0 left-1/2 -translate-x-1/2 w-7 h-0.5 rounded-full bg-[#D4AF37]"
+                        className="absolute top-0 left-1/2 -translate-x-1/2 w-6 h-[2px] rounded-full bg-[#D4AF37]"
                       />
                     )}
-                    <Icon className="w-[18px] h-[18px]" />
-                    <span className="text-[10px] sm:text-[11px] font-medium tracking-tight whitespace-nowrap">
+                    <span className="h-6 flex items-center justify-center">
+                      <Icon className="w-[19px] h-[19px]" />
+                    </span>
+                    <span className="text-[10px] font-medium tracking-tight whitespace-nowrap leading-none">
                       {item.label}
                     </span>
                   </button>
@@ -648,18 +689,18 @@ function MainShell() {
                     type="button"
                     onClick={() => openSimulator(null)}
                     aria-label="Simular venda para cliente"
-                    className="relative min-h-[44px] px-0.5 flex flex-col items-center justify-center gap-0.5 transition-transform active:scale-95"
+                    className="relative min-h-[44px] flex flex-col items-center justify-center gap-1 transition-transform duration-150 active:scale-95"
                   >
                     <span
-                      className={`w-9 h-6 rounded-xl flex items-center justify-center transition-colors ${
+                      className={`w-10 h-6 rounded-lg flex items-center justify-center transition-colors shadow-sm ${
                         simulatorOpen
-                          ? 'bg-[#E5C158] text-black ring-2 ring-[#D4AF37]/40'
+                          ? 'bg-[#E5C158] text-black ring-2 ring-[#D4AF37]/35'
                           : 'bg-[#D4AF37] text-black'
                       }`}
                     >
                       <Icon className="w-4 h-4" />
                     </span>
-                    <span className="text-[10px] sm:text-[11px] font-semibold tracking-tight text-[#D4AF37] whitespace-nowrap">
+                    <span className="text-[10px] font-semibold tracking-tight text-[#EED06B] whitespace-nowrap leading-none">
                       {item.label}
                     </span>
                   </button>
@@ -671,23 +712,29 @@ function MainShell() {
                   key={item.id}
                   type="button"
                   onClick={() => setActiveTab(item.id)}
-                  className={`relative min-h-[44px] px-0.5 flex flex-col items-center justify-center gap-0.5 transition-colors active:scale-95 ${
-                    active ? 'text-[#D4AF37]' : 'text-zinc-500 hover:text-zinc-200'
+                  className={`relative min-h-[44px] flex flex-col items-center justify-center gap-1 transition-all duration-150 active:scale-95 ${
+                    active ? 'text-[#EED06B]' : 'text-zinc-500 hover:text-zinc-200'
                   }`}
                 >
                   {active && (
                     <span
                       aria-hidden="true"
-                      className="absolute top-0 left-1/2 -translate-x-1/2 w-7 h-0.5 rounded-full bg-[#D4AF37]"
+                      className="absolute top-0 left-1/2 -translate-x-1/2 w-6 h-[2px] rounded-full bg-[#D4AF37]"
                     />
                   )}
-                  <Icon className="w-[18px] h-[18px]" />
-                  {item.badge !== undefined && (
-                    <span className="absolute top-1 right-2 min-w-[16px] h-4 px-1 rounded-full bg-[#D4AF37] text-black text-[9px] font-mono-tabular font-bold flex items-center justify-center leading-none">
-                      {item.badge > 99 ? '99+' : item.badge}
-                    </span>
-                  )}
-                  <span className="text-[10px] sm:text-[11px] font-medium tracking-tight whitespace-nowrap">
+                  <span className="relative h-6 inline-flex items-center justify-center">
+                    <Icon className="w-[19px] h-[19px]" />
+                    {item.badge !== undefined && (
+                      <span className="absolute -top-1 -right-2.5 min-w-[16px] h-4 px-1 rounded-md bg-[#D4AF37] text-black text-[9px] font-mono-tabular font-bold flex items-center justify-center leading-none ring-2 ring-[#0B0B0E]">
+                        {item.badge > 99 ? '99+' : item.badge}
+                      </span>
+                    )}
+                  </span>
+                  <span
+                    className={`text-[10px] tracking-tight whitespace-nowrap leading-none ${
+                      active ? 'font-semibold' : 'font-medium'
+                    }`}
+                  >
                     {item.label}
                   </span>
                 </button>
@@ -731,17 +778,17 @@ function MainShell() {
         />
 
         {toasts.length > 0 && (
-          <div className="print:hidden fixed bottom-[calc(3.5rem+env(safe-area-inset-bottom)+0.75rem)] lg:bottom-6 right-3.5 left-3.5 sm:left-auto sm:w-[22rem] z-50 space-y-2 pointer-events-none">
+          <div className="print:hidden fixed bottom-[calc(4rem+env(safe-area-inset-bottom)+0.75rem)] lg:bottom-6 right-4 left-4 sm:left-auto sm:w-[22rem] z-50 space-y-2 pointer-events-none">
             {toasts.map((toast) => (
               <div
                 key={toast.id}
                 role="status"
-                className={`pointer-events-auto rounded-xl px-4 py-3 text-sm font-medium border shadow-xl flex items-start gap-3 ${
+                className={`pointer-events-auto rounded-xl px-4 py-3 text-sm font-medium border shadow-2xl backdrop-blur-xl flex items-start gap-3 ${
                   toast.type === 'success'
-                    ? 'bg-[#121216] border-[#D4AF37]/60 text-white'
+                    ? 'bg-[#121216]/95 border-[#D4AF37]/40 text-white'
                     : toast.type === 'error'
-                      ? 'bg-red-950/95 border-red-700/80 text-red-100'
-                      : 'bg-[#1A1A20] border-[#26262E] text-zinc-100'
+                      ? 'bg-red-950/95 border-red-500/40 text-red-100'
+                      : 'bg-[#16161B]/95 border-white/[0.1] text-zinc-100'
                 }`}
               >
                 {toast.type === 'success' && (
@@ -898,25 +945,26 @@ function MainShell() {
           onClick={() => setMoreMenuOpen(false)}
         >
           <div
-            className="w-full rounded-t-3xl bg-[#121216] border-t border-[#26262E] p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] space-y-3"
+            className="w-full rounded-t-3xl bg-[#111114] border-t border-white/[0.1] px-5 pt-3 pb-[calc(1.5rem+env(safe-area-inset-bottom))] space-y-4"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between pb-2 border-b border-[#26262E]">
+            <div className="w-10 h-1 rounded-full bg-white/20 mx-auto" aria-hidden="true" />
+            <div className="flex items-center justify-between pb-3 border-b border-white/[0.07]">
               <h2 className="font-display text-base font-bold text-white">Mais opções</h2>
               <button
                 type="button"
                 onClick={() => setMoreMenuOpen(false)}
                 aria-label="Fechar menu"
-                className="min-w-[40px] min-h-[40px] rounded-xl flex items-center justify-center text-zinc-400 hover:text-white"
+                className="w-9 h-9 rounded-xl bg-white/[0.04] hover:bg-white/[0.09] flex items-center justify-center text-zinc-400 hover:text-white transition-colors"
               >
-                <X className="w-5 h-5" />
+                <X className="w-4 h-4" />
               </button>
             </div>
             <div className="grid grid-cols-1 gap-2">
               {(
                 [
-                  { id: 'equipe', label: 'Equipe', icon: Users },
-                  { id: 'auditoria', label: 'Auditoria', icon: History },
+                  { id: 'equipe', label: 'Equipe e Acessos', icon: Users },
+                  { id: 'auditoria', label: 'Log de Auditoria', icon: History },
                   { id: 'config', label: 'Configurações', icon: Settings },
                 ] as { id: AppTab; label: string; icon: React.ComponentType<{ className?: string }> }[]
               ).map((opt) => {
@@ -930,13 +978,19 @@ function MainShell() {
                       setActiveTab(opt.id);
                       setMoreMenuOpen(false);
                     }}
-                    className={`w-full min-h-[48px] px-4 rounded-xl border text-sm font-medium flex items-center gap-3 transition-colors ${
+                    className={`w-full min-h-[50px] px-3.5 rounded-xl text-sm flex items-center gap-3 transition-all duration-150 active:scale-[0.99] ${
                       active
-                        ? 'bg-[#D4AF37] border-[#D4AF37] text-black font-semibold'
-                        : 'bg-[#0D0D11] border-[#26262E] text-zinc-200 hover:border-zinc-500'
+                        ? 'bg-[#D4AF37]/[0.14] text-[#F0D372] font-semibold ring-1 ring-inset ring-[#D4AF37]/30'
+                        : 'bg-white/[0.03] hover:bg-white/[0.06] ring-1 ring-inset ring-white/[0.06] text-zinc-200 font-medium'
                     }`}
                   >
-                    <Icon className="w-4 h-4 shrink-0" />
+                    <span
+                      className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
+                        active ? 'bg-[#D4AF37]/20 text-[#D4AF37]' : 'bg-white/[0.05] text-zinc-400'
+                      }`}
+                    >
+                      <Icon className="w-4 h-4" />
+                    </span>
                     <span>{opt.label}</span>
                   </button>
                 );

@@ -172,10 +172,10 @@ export function TeamView({ staff, loading, onNotify }: TeamViewProps) {
   const activeCount = staff.filter((m) => m.active).length;
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div>
-          <h1 className="font-display text-xl sm:text-2xl font-bold text-white">
+    <div className="space-y-5 sm:space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3.5">
+        <div className="space-y-1">
+          <h1 className="font-display text-2xl sm:text-[26px] font-bold tracking-tight text-white leading-tight">
             Equipe e Controle de Acesso
           </h1>
           <p className="text-xs sm:text-sm text-zinc-400">
@@ -186,10 +186,10 @@ export function TeamView({ staff, loading, onNotify }: TeamViewProps) {
         <button
           type="button"
           onClick={() => setModalOpen(true)}
-          className="min-h-[44px] px-4 py-2.5 rounded-xl bg-[#D4AF37] hover:bg-[#E5C158] text-black font-semibold text-sm flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0"
+          className="w-full sm:w-auto h-11 px-5 rounded-xl bg-[#D4AF37] hover:bg-[#E5C158] text-black font-semibold text-sm flex items-center justify-center gap-2 transition-all duration-150 whitespace-nowrap shrink-0 active:scale-[0.98] shadow-sm shadow-[#D4AF37]/15"
         >
           <UserPlus className="w-4 h-4" />
-          Novo Vendedor
+          <span>Novo Vendedor</span>
         </button>
       </div>
 
@@ -219,7 +219,7 @@ export function TeamView({ staff, loading, onNotify }: TeamViewProps) {
           ))}
         </div>
       ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5 sm:gap-4">
           {staff.map((member) => {
             const isSelf = member.uid === profile.uid;
             const isBusy = updatingUid === member.uid;
@@ -227,7 +227,7 @@ export function TeamView({ staff, loading, onNotify }: TeamViewProps) {
             return (
               <div
                 key={member.uid}
-                className="bg-[#121216] border border-[#26262E] rounded-2xl p-4 space-y-3"
+                className="bg-[#111114] border border-white/[0.07] rounded-2xl p-4 sm:p-5 space-y-3.5"
               >
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
@@ -236,7 +236,7 @@ export function TeamView({ staff, loading, onNotify }: TeamViewProps) {
                         {formatTitleName(member.displayName)}
                       </h2>
                       {isSelf && (
-                        <span className="text-xs text-[#D4AF37] font-medium whitespace-nowrap">
+                        <span className="text-xs text-[#EED06B] font-medium whitespace-nowrap">
                           Você
                         </span>
                       )}
@@ -264,12 +264,12 @@ export function TeamView({ staff, loading, onNotify }: TeamViewProps) {
                 </div>
 
                 {!isSelf && (
-                  <div className="pt-3 border-t border-[#202028] flex flex-wrap items-center justify-end gap-2">
+                  <div className="pt-3 border-t border-white/[0.06] flex flex-wrap items-center justify-end gap-2">
                     <button
                       type="button"
                       disabled={isBusy}
                       onClick={() => handleToggleRole(member)}
-                      className="min-h-[44px] px-3 rounded-xl bg-[#1A1A20] hover:bg-[#24242C] text-xs font-medium text-zinc-200 transition-colors whitespace-nowrap"
+                      className="h-9 px-3 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] ring-1 ring-inset ring-white/[0.08] text-xs font-medium text-zinc-200 transition-all duration-150 whitespace-nowrap active:scale-[0.97]"
                     >
                       {member.role === 'admin' ? 'Tornar Vendedor' : 'Tornar Admin'}
                     </button>
@@ -277,21 +277,21 @@ export function TeamView({ staff, loading, onNotify }: TeamViewProps) {
                       type="button"
                       disabled={isBusy}
                       onClick={() => handleToggleActive(member)}
-                      className={`min-h-[44px] px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap ${
+                      className={`h-9 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all duration-150 whitespace-nowrap ring-1 ring-inset active:scale-[0.97] ${
                         member.active
-                          ? 'bg-amber-950/50 hover:bg-amber-900/60 text-amber-300 border border-amber-900/50'
-                          : 'bg-emerald-950/50 hover:bg-emerald-900/60 text-emerald-300 border border-emerald-900/50'
+                          ? 'bg-amber-500/[0.08] hover:bg-amber-500/[0.16] text-amber-300 ring-amber-500/25'
+                          : 'bg-emerald-500/[0.08] hover:bg-emerald-500/[0.16] text-emerald-300 ring-emerald-500/25'
                       }`}
                     >
                       {member.active ? (
                         <>
                           <UserX className="w-3.5 h-3.5" />
-                          Bloquear
+                          <span>Bloquear</span>
                         </>
                       ) : (
                         <>
                           <UserCheck className="w-3.5 h-3.5" />
-                          Reativar
+                          <span>Reativar</span>
                         </>
                       )}
                     </button>
@@ -301,10 +301,10 @@ export function TeamView({ staff, loading, onNotify }: TeamViewProps) {
                         disabled={isBusy}
                         onClick={() => setDeleteTarget(member)}
                         aria-label={`Excluir ${member.displayName}`}
-                        className="min-h-[44px] px-3 rounded-xl bg-red-950/50 hover:bg-red-900/60 text-red-300 border border-red-900/50 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
+                        className="h-9 px-3 rounded-xl bg-red-500/[0.08] hover:bg-red-500/[0.16] text-red-300 ring-1 ring-inset ring-red-500/25 text-xs font-semibold flex items-center justify-center gap-1.5 transition-all duration-150 whitespace-nowrap active:scale-[0.97]"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
-                        Excluir
+                        <span>Excluir</span>
                       </button>
                     )}
                   </div>

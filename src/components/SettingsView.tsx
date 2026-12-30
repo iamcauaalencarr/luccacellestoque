@@ -209,8 +209,6 @@ export function SettingsView({
     draft.defaultStorageGb !== settings.defaultStorageGb ||
     draft.defaultPaymentMethod !== settings.defaultPaymentMethod ||
     draft.allowSellerPriceEdit !== settings.allowSellerPriceEdit ||
-    draft.requireCustomerOnSale !== settings.requireCustomerOnSale ||
-    Boolean(draft.requireCustomerPhoneOnSale) !== Boolean(settings.requireCustomerPhoneOnSale) ||
     (draft.allowSellerTradeIn !== false) !== (settings.allowSellerTradeIn !== false) ||
     (draft.allowSellerReserve !== false) !== (settings.allowSellerReserve !== false) ||
     draft.lowBatteryWarningThreshold !== settings.lowBatteryWarningThreshold ||
@@ -403,11 +401,11 @@ export function SettingsView({
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-5 sm:space-y-6">
       {/* Page Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div>
-          <h1 className="font-display text-xl sm:text-2xl font-bold text-white">
+      <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3.5">
+        <div className="space-y-1">
+          <h1 className="font-display text-2xl sm:text-[26px] font-bold tracking-tight text-white leading-tight">
             Configurações
           </h1>
           <p className="text-xs sm:text-sm text-zinc-400">
@@ -426,23 +424,23 @@ export function SettingsView({
           <button
             type="button"
             onClick={() => signOut()}
-            className="min-h-[44px] px-3.5 rounded-xl bg-[#1A1A20] hover:bg-[#24242C] border border-[#26262E] text-white font-semibold text-xs inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0"
+            className="h-10 px-3.5 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] ring-1 ring-inset ring-white/[0.08] text-zinc-200 hover:text-white font-medium text-xs inline-flex items-center gap-1.5 transition-all duration-150 whitespace-nowrap shrink-0 active:scale-[0.97]"
           >
-            <LogOut className="w-4 h-4 text-[#D4AF37] shrink-0" />
-            <span>Sair da Conta</span>
+            <LogOut className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+            <span>Sair</span>
           </button>
         </div>
       </div>
 
       {/* Sub-navigation Tabs */}
-      <div className="grid grid-cols-2 gap-1 p-1 bg-[#121216] border border-[#26262E] rounded-xl sm:max-w-md">
+      <div className="grid grid-cols-2 gap-1 p-1 bg-[#111114] border border-white/[0.07] rounded-xl sm:max-w-md">
         <button
           type="button"
           onClick={() => setSubTab('conta')}
-          className={`min-h-[42px] px-3 rounded-lg text-xs font-semibold flex items-center justify-center gap-2 transition-colors whitespace-nowrap ${
+          className={`h-9 px-3 rounded-lg text-xs font-semibold flex items-center justify-center gap-2 transition-all duration-150 whitespace-nowrap ${
             subTab === 'conta'
-              ? 'bg-[#D4AF37] text-black'
-              : 'text-zinc-400 hover:text-white'
+              ? 'bg-white/[0.11] text-white shadow-sm'
+              : 'text-zinc-400 hover:text-zinc-200'
           }`}
         >
           <User className="w-3.5 h-3.5 shrink-0" />
@@ -452,10 +450,10 @@ export function SettingsView({
         <button
           type="button"
           onClick={() => setSubTab('loja')}
-          className={`min-h-[42px] px-3 rounded-lg text-xs font-semibold flex items-center justify-center gap-2 transition-colors whitespace-nowrap ${
+          className={`h-9 px-3 rounded-lg text-xs font-semibold flex items-center justify-center gap-2 transition-all duration-150 whitespace-nowrap ${
             subTab === 'loja'
-              ? 'bg-[#D4AF37] text-black'
-              : 'text-zinc-400 hover:text-white'
+              ? 'bg-white/[0.11] text-white shadow-sm'
+              : 'text-zinc-400 hover:text-zinc-200'
           }`}
         >
           <Store className="w-3.5 h-3.5 shrink-0" />
@@ -969,16 +967,8 @@ export function SettingsView({
                   </span>
                 </div>
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-zinc-400">Dados obrigatórios do cliente</span>
-                  <span className="text-white font-medium text-right">
-                    {settings.requireCustomerOnSale && settings.requireCustomerPhoneOnSale
-                      ? 'Nome e WhatsApp'
-                      : settings.requireCustomerOnSale
-                        ? 'Nome obrigatório'
-                        : settings.requireCustomerPhoneOnSale
-                          ? 'WhatsApp obrigatório'
-                          : 'Opcionais'}
-                  </span>
+                  <span className="text-zinc-400">Dados do cliente na baixa</span>
+                  <span className="text-white font-medium text-right">Opcionais</span>
                 </div>
                 <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#202028]">
                   <span className="text-zinc-400">Garantia padrão</span>
@@ -1301,24 +1291,6 @@ export function SettingsView({
                   checked={draft.allowSellerReserve !== false}
                   onChange={(next) =>
                     setDraft((prev) => ({ ...prev, allowSellerReserve: next }))
-                  }
-                />
-                <ToggleRow
-                  id="cfg-require-customer"
-                  label="Exigir nome do cliente na venda"
-                  description="Torna obrigatório preencher o nome do cliente antes de finalizar a venda."
-                  checked={draft.requireCustomerOnSale}
-                  onChange={(next) =>
-                    setDraft((prev) => ({ ...prev, requireCustomerOnSale: next }))
-                  }
-                />
-                <ToggleRow
-                  id="cfg-require-phone"
-                  label="Exigir WhatsApp do cliente na venda"
-                  description="Garante o preenchimento do WhatsApp para alimentar o CRM e enviar garantias."
-                  checked={Boolean(draft.requireCustomerPhoneOnSale)}
-                  onChange={(next) =>
-                    setDraft((prev) => ({ ...prev, requireCustomerPhoneOnSale: next }))
                   }
                 />
               </div>

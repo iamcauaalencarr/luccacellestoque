@@ -198,6 +198,7 @@ export interface QuoteCatalogItem {
 
 export interface QuoteCatalogData {
   items: QuoteCatalogItem[];
+  catalogCondition?: 'lacrado' | 'seminovo';
   installmentCount: number; // 0 = hide installment column
   cardBrand: 'visa' | 'elo';
   applyCardFee: boolean;
@@ -226,6 +227,9 @@ export interface QuoteInitialPayload {
   single?: Partial<QuoteSingleData>;
   multiOptions?: QuoteMultiOption[];
   catalogItems?: QuoteCatalogItem[];
+  catalogCondition?: 'lacrado' | 'seminovo';
+  catalogHeadline?: string;
+  catalogWarrantyNote?: string;
   customerName?: string;
 }
 
@@ -1742,8 +1746,10 @@ export async function renderCatalogQuoteCanvas(
     cardW
   );
 
-  // 3. Bold Display Headline ("Tabela de Lacrados")
-  const headline = data.customHeadline?.trim() || 'Tabela de\nLacrados';
+  // 3. Bold Display Headline ("Tabela de Lacrados" / "Tabela de Seminovos")
+  const isSeminovoCatalog = data.catalogCondition === 'seminovo';
+  const headline =
+    data.customHeadline?.trim() || (isSeminovoCatalog ? 'Tabela de\nSeminovos' : 'Tabela de\nLacrados');
   ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
   const headlineLines = wrapTextLines(ctx, headline, cardW, 2);
@@ -1789,7 +1795,7 @@ export async function renderCatalogQuoteCanvas(
     ctx.font = `700 19px ${DISPLAY_FONT}`;
     ctx.fillStyle = theme.cardMuted;
     ctx.textAlign = 'left';
-    ctx.fillText('MODELO E CORES', xLeft, cursorY + 38);
+    ctx.fillText(isSeminovoCatalog ? 'MODELO, COR E BATERIA' : 'MODELO E CORES', xLeft, cursorY + 38);
     ctx.textAlign = 'right';
     ctx.fillText(
       data.installmentCount > 0
@@ -1918,7 +1924,8 @@ export async function canvasToPngBlob(canvas: HTMLCanvasElement): Promise<Blob> 
 export function buildQuoteFilename(
   mode: QuoteMode,
   customerName: string,
-  model?: string
+  model?: string,
+  catalogCondition?: 'lacrado' | 'seminovo'
 ): string {
   const slugify = (s: string) =>
     s
@@ -1933,7 +1940,8 @@ export function buildQuoteFilename(
     const today = new Date();
     const dd = String(today.getDate()).padStart(2, '0');
     const mm = String(today.getMonth() + 1).padStart(2, '0');
-    return `tabela-lacrados-${dd}-${mm}.png`;
+    const slug = catalogCondition === 'seminovo' ? 'seminovos' : 'lacrados';
+    return `tabela-${slug}-${dd}-${mm}.png`;
   }
 
   const parts = ['orcamento'];
