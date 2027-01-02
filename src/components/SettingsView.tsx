@@ -30,6 +30,7 @@ import {
   DEFAULT_USER_PREFERENCES,
   INFINITEPAY_PRESETS,
   type DeviceCondition,
+  type DeviceItem,
   type InfinitePayTierPreset,
   type InstallmentCountKey,
   type SinglePaymentMethod,
@@ -38,6 +39,7 @@ import {
   type StoreSettings,
   type UserPreferences,
 } from '../types';
+import { CatalogShareCard } from './CatalogShareCard';
 import { useAuth } from '../contexts/AuthContext';
 import { saveStoreSettings, updateOwnProfile } from '../services/storeService';
 import {
@@ -53,6 +55,7 @@ import { encodeCode128B } from '../utils/barcode';
 
 interface SettingsViewProps {
   settings: StoreSettings;
+  devices?: DeviceItem[];
   staff: StaffDirectoryMember[];
   preferences: UserPreferences;
   onUpdatePreferences: (next: UserPreferences) => void;
@@ -133,6 +136,7 @@ function ToggleRow({
 
 export function SettingsView({
   settings,
+  devices = [],
   staff,
   preferences,
   onUpdatePreferences,
@@ -205,6 +209,8 @@ export function SettingsView({
     (draft.storeDocument || '') !== (settings.storeDocument || '') ||
     (draft.storeAddress || '') !== (settings.storeAddress || '') ||
     (draft.storePixKey || '') !== (settings.storePixKey || '') ||
+    (draft.storeInstagram || '') !== (settings.storeInstagram || '') ||
+    (draft.storeHours || '') !== (settings.storeHours || '') ||
     draft.defaultCondition !== settings.defaultCondition ||
     draft.defaultStorageGb !== settings.defaultStorageGb ||
     draft.defaultPaymentMethod !== settings.defaultPaymentMethod ||
@@ -885,6 +891,12 @@ export function SettingsView({
       {/* TAB 2A: REGRAS ATIVAS DA LOJA (SELLER VIEW — CLEAN & ACTIONABLE) */}
       {subTab === 'loja' && !isAdmin && (
         <div className="space-y-4">
+          <CatalogShareCard
+            devices={devices}
+            settings={settings}
+            isAdmin={false}
+            onNotify={onNotify}
+          />
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             <section className="bg-[#121216] border border-[#26262E] rounded-2xl p-4 sm:p-5 space-y-3">
               <div className="flex items-center gap-2.5">
@@ -909,6 +921,18 @@ export function SettingsView({
                   <div className="flex items-baseline justify-between gap-3">
                     <span className="text-zinc-400">Endereço</span>
                     <span className="text-zinc-200 text-right">{settings.storeAddress}</span>
+                  </div>
+                )}
+                {settings.storeHours && (
+                  <div className="flex items-baseline justify-between gap-3">
+                    <span className="text-zinc-400">Horário</span>
+                    <span className="text-zinc-200 text-right">{settings.storeHours}</span>
+                  </div>
+                )}
+                {settings.storeInstagram && (
+                  <div className="flex items-baseline justify-between gap-3">
+                    <span className="text-zinc-400">Instagram</span>
+                    <span className="text-zinc-200 text-right">{settings.storeInstagram}</span>
                   </div>
                 )}
                 {settings.storeDocument && (
@@ -1021,6 +1045,12 @@ export function SettingsView({
       {/* TAB 2B: CONFIGURAÇÕES DA LOJA (ADMIN FULL CONTROL) */}
       {subTab === 'loja' && isAdmin && (
         <form onSubmit={handleSaveSettings} className="space-y-4 sm:space-y-5">
+          <CatalogShareCard
+            devices={devices}
+            settings={draft}
+            isAdmin={true}
+            onNotify={onNotify}
+          />
           {/* 1. Identidade, Contato, Endereço & Pix */}
           <section className="bg-[#121216] border border-[#26262E] rounded-2xl p-4 sm:p-5 space-y-4">
             <div className="flex items-center gap-2.5">
@@ -1124,6 +1154,36 @@ export function SettingsView({
                   onChange={(e) => setDraft((prev) => ({ ...prev, storePixKey: e.target.value }))}
                   placeholder="CNPJ, celular, e-mail ou chave aleatória"
                   className="w-full min-h-[46px] px-3.5 rounded-xl bg-[#09090B] border border-[#26262E] text-white font-mono-tabular placeholder:text-zinc-600 text-base sm:text-sm focus:outline-none focus:border-[#D4AF37]"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label htmlFor="cfg-store-instagram" className="block text-xs font-medium text-zinc-400">
+                  Instagram da Loja (exibido na vitrine pública)
+                </label>
+                <input
+                  id="cfg-store-instagram"
+                  type="text"
+                  maxLength={SCHEMA_LIMITS.STORE_INSTAGRAM_MAX}
+                  value={draft.storeInstagram || ''}
+                  onChange={(e) => setDraft((prev) => ({ ...prev, storeInstagram: e.target.value }))}
+                  placeholder="@luccacell"
+                  className="w-full min-h-[46px] px-3.5 rounded-xl bg-[#09090B] border border-[#26262E] text-white placeholder:text-zinc-600 text-base sm:text-sm focus:outline-none focus:border-[#D4AF37]"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label htmlFor="cfg-store-hours" className="block text-xs font-medium text-zinc-400">
+                  Horário de atendimento (exibido na vitrine pública)
+                </label>
+                <input
+                  id="cfg-store-hours"
+                  type="text"
+                  maxLength={SCHEMA_LIMITS.STORE_HOURS_MAX}
+                  value={draft.storeHours || ''}
+                  onChange={(e) => setDraft((prev) => ({ ...prev, storeHours: e.target.value }))}
+                  placeholder="Ex: Seg a Sáb · 9h às 19h"
+                  className="w-full min-h-[46px] px-3.5 rounded-xl bg-[#09090B] border border-[#26262E] text-white placeholder:text-zinc-600 text-base sm:text-sm focus:outline-none focus:border-[#D4AF37]"
                 />
               </div>
             </div>

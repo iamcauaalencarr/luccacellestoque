@@ -5,8 +5,9 @@ import { RepairTrackingPage } from './components/RepairTrackingPage';
 import { getAppRoutingConfig, resolveAppRoute } from './utils/appRouting';
 
 const LazyStaffApp = lazy(() => import('./StaffApp'));
+const LazyCatalogPage = lazy(() => import('./components/CatalogPage'));
 
-function StaffLoadingFallback() {
+function AppLoadingFallback() {
   return (
     <div className="min-h-dvh bg-[#09090B] text-white flex flex-col items-center justify-center gap-3 px-4">
       <div className="flex items-center gap-1.5 text-xs text-zinc-500">
@@ -30,10 +31,20 @@ export default function App() {
     );
   }
 
+  if (route.view === 'catalog') {
+    return (
+      <ErrorBoundary>
+        <Suspense fallback={<AppLoadingFallback />}>
+          <LazyCatalogPage />
+        </Suspense>
+      </ErrorBoundary>
+    );
+  }
+
   if (route.view === 'staff') {
     return (
       <ErrorBoundary>
-        <Suspense fallback={<StaffLoadingFallback />}>
+        <Suspense fallback={<AppLoadingFallback />}>
           <LazyStaffApp />
         </Suspense>
       </ErrorBoundary>

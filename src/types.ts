@@ -380,6 +380,8 @@ export const SCHEMA_LIMITS = {
   STORE_DOCUMENT_MAX: 30,
   STORE_ADDRESS_MAX: 120,
   STORE_PIX_MAX: 100,
+  STORE_INSTAGRAM_MAX: 60,
+  STORE_HOURS_MAX: 100,
   WARRANTY_TERMS_MAX: 240,
   WHATSAPP_FOOTER_MAX: 200,
   LABEL_PREFIX_MAX: 6,
@@ -399,6 +401,8 @@ export const SCHEMA_LIMITS = {
   REPAIR_PHOTO_MAX_COUNT: 6,
   REPAIR_PHOTO_CAPTION_MAX: 120,
   REPAIR_PHOTO_DATA_URL_MAX: 220000,
+  DEVICE_PHOTO_MAX_COUNT: 4,
+  DEVICE_PHOTO_DATA_URL_MAX: 220000,
   STORAGE_OPTIONS: [64, 128, 256, 512, 1024] as const,
 };
 
@@ -409,6 +413,8 @@ export interface StoreSettings {
   storeDocument?: string;
   storeAddress?: string;
   storePixKey?: string;
+  storeInstagram?: string;
+  storeHours?: string;
   defaultCondition: DeviceCondition;
   defaultStorageGb: number;
   defaultPaymentMethod: SinglePaymentMethod;
@@ -444,6 +450,8 @@ export const DEFAULT_STORE_SETTINGS: StoreSettings = {
   storeDocument: '',
   storeAddress: '',
   storePixKey: '',
+  storeInstagram: '',
+  storeHours: '',
   defaultCondition: 'lacrado',
   defaultStorageGb: 128,
   defaultPaymentMethod: 'pix',
@@ -539,6 +547,7 @@ export interface DeviceItem {
   reservedFromDeviceId?: string;
   lastReservedSplitId?: string;
   reservation?: DeviceReservation;
+  hasRealPhotos?: boolean;
   createdBy: string;
   createdAt?: Timestamp | null;
   updatedAt?: Timestamp | null;
@@ -604,3 +613,68 @@ export interface ToastMessage {
   type: 'success' | 'error' | 'info';
   text: string;
 }
+
+export interface DevicePhoto {
+  id: string;
+  dataUrl: string;
+  sortOrder: number;
+  takenBy: string;
+  takenByName: string;
+  createdAt?: Timestamp | null;
+}
+
+export interface PublicCatalogPhoto {
+  id: string;
+  dataUrl: string;
+  sortOrder: number;
+  createdAt?: Timestamp | null;
+}
+
+export interface PublicCatalogItem {
+  deviceId: string;
+  model: string;
+  storageGb: number;
+  batteryHealth: number;
+  color: string;
+  colorVariants?: ColorVariant[];
+  condition: DeviceCondition;
+  price: number;
+  status: 'disponivel';
+  totalStock: number;
+  hasRealPhotos?: boolean;
+  updatedAt?: Timestamp | null;
+}
+
+export interface PublicStoreInfo {
+  storeName: string;
+  storeTagline: string;
+  storePhone: string;
+  storeAddress?: string;
+  storeInstagram?: string;
+  storeHours?: string;
+  warrantyDaysLacrado: number;
+  warrantyDaysSeminovo: number;
+  warrantyTerms?: string;
+  whatsappListFooter?: string;
+  passCardFeeToCustomer: boolean;
+  cardFeeCalculationMode: CardFeeCalculationMode;
+  installmentRates: InstallmentRates;
+  updatedAt?: Timestamp | null;
+}
+
+export const DEFAULT_PUBLIC_STORE_INFO: PublicStoreInfo = {
+  storeName: DEFAULT_STORE_SETTINGS.storeName,
+  storeTagline: DEFAULT_STORE_SETTINGS.storeTagline,
+  storePhone: DEFAULT_STORE_SETTINGS.storePhone,
+  storeAddress: DEFAULT_STORE_SETTINGS.storeAddress || '',
+  storeInstagram: DEFAULT_STORE_SETTINGS.storeInstagram || '',
+  storeHours: DEFAULT_STORE_SETTINGS.storeHours || '',
+  warrantyDaysLacrado: DEFAULT_STORE_SETTINGS.warrantyDaysLacrado,
+  warrantyDaysSeminovo: DEFAULT_STORE_SETTINGS.warrantyDaysSeminovo,
+  warrantyTerms: DEFAULT_STORE_SETTINGS.warrantyTerms || '',
+  whatsappListFooter: DEFAULT_STORE_SETTINGS.whatsappListFooter || '',
+  passCardFeeToCustomer: DEFAULT_STORE_SETTINGS.passCardFeeToCustomer,
+  cardFeeCalculationMode: DEFAULT_STORE_SETTINGS.cardFeeCalculationMode || 'infinitepay_repasse',
+  installmentRates: { ...DEFAULT_INSTALLMENT_RATES },
+};
+

@@ -201,6 +201,10 @@
           "type": "object",
           "description": "Active reservation details when status is reservado"
         },
+        "hasRealPhotos": {
+          "type": "boolean",
+          "description": "Whether this device has real uploaded unit photos in its photos subcollection"
+        },
         "createdBy": {
           "type": "string",
           "minLength": 1,
@@ -457,6 +461,14 @@
           "type": "string",
           "maxLength": 100
         },
+        "storeInstagram": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "storeHours": {
+          "type": "string",
+          "maxLength": 100
+        },
         "defaultCondition": {
           "type": "string",
           "enum": ["lacrado", "seminovo"]
@@ -673,6 +685,195 @@
         "deliveredAt": { "type": "string", "format": "date-time" }
       },
       "required": ["orderCode", "customerFirstName", "deviceModel", "problemSummary", "status"]
+    },
+    "PublicCatalogItem": {
+      "title": "PublicCatalogItem",
+      "description": "Public customer-safe mirror of an available smartphone in inventory, strictly excluding IMEI, notes, reservations, and staff metadata.",
+      "type": "object",
+      "properties": {
+        "deviceId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "model": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "storageGb": {
+          "type": "integer"
+        },
+        "batteryHealth": {
+          "type": "integer"
+        },
+        "color": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40
+        },
+        "colorVariants": {
+          "type": "array",
+          "description": "Available color options with stock quantities strictly greater than 0 (sealed devices only)"
+        },
+        "condition": {
+          "type": "string",
+          "enum": ["lacrado", "seminovo"]
+        },
+        "price": {
+          "type": "number"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["disponivel"]
+        },
+        "totalStock": {
+          "type": "integer"
+        },
+        "hasRealPhotos": {
+          "type": "boolean",
+          "description": "Whether real unit photos exist under /publicCatalog/{deviceId}/photos"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "deviceId",
+        "model",
+        "storageGb",
+        "batteryHealth",
+        "color",
+        "condition",
+        "price",
+        "status",
+        "totalStock",
+        "updatedAt"
+      ]
+    },
+    "PublicStoreInfo": {
+      "title": "PublicStoreInfo",
+      "description": "Public storefront info document (/publicStore/info) exposing only store branding, WhatsApp phone, address, warranty terms, and card installment rates.",
+      "type": "object",
+      "properties": {
+        "storeName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40
+        },
+        "storeTagline": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "storePhone": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "storeAddress": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "storeInstagram": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "storeHours": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "warrantyDaysLacrado": {
+          "type": "integer"
+        },
+        "warrantyDaysSeminovo": {
+          "type": "integer"
+        },
+        "warrantyTerms": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "whatsappListFooter": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "passCardFeeToCustomer": {
+          "type": "boolean"
+        },
+        "cardFeeCalculationMode": {
+          "type": "string",
+          "enum": ["infinitepay_repasse", "simple_markup"]
+        },
+        "installmentRates": {
+          "type": "object"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "storeName",
+        "storeTagline",
+        "storePhone",
+        "warrantyDaysLacrado",
+        "warrantyDaysSeminovo",
+        "passCardFeeToCustomer",
+        "cardFeeCalculationMode",
+        "installmentRates",
+        "updatedAt"
+      ]
+    },
+    "DevicePhoto": {
+      "title": "DevicePhoto",
+      "description": "Compressed real photo of an inventory device unit stored in a subcollection under /devices/{deviceId}/photos.",
+      "type": "object",
+      "properties": {
+        "dataUrl": {
+          "type": "string",
+          "maxLength": 220000,
+          "pattern": "^data:image/(jpeg|webp);base64,[A-Za-z0-9+/=]+$"
+        },
+        "sortOrder": {
+          "type": "integer"
+        },
+        "takenBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "takenByName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["dataUrl", "sortOrder", "takenBy", "takenByName", "createdAt"]
+    },
+    "PublicCatalogPhoto": {
+      "title": "PublicCatalogPhoto",
+      "description": "Public customer-safe real photo mirror of an available device unit.",
+      "type": "object",
+      "properties": {
+        "dataUrl": {
+          "type": "string",
+          "maxLength": 220000,
+          "pattern": "^data:image/(jpeg|webp);base64,[A-Za-z0-9+/=]+$"
+        },
+        "sortOrder": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["dataUrl", "sortOrder", "createdAt"]
     }
   },
   "firestore": {
@@ -729,6 +930,30 @@
         "$ref": "#/entities/RepairTrackingPhoto"
       },
       "description": "Public customer-visible condition photos mirrored from a repair order."
+    },
+    "/publicCatalog/{deviceId}": {
+      "schema": {
+        "$ref": "#/entities/PublicCatalogItem"
+      },
+      "description": "Public customer-safe mirror of currently available smartphones (no IMEI, customer info, or internal notes)."
+    },
+    "/publicStore/{docId}": {
+      "schema": {
+        "$ref": "#/entities/PublicStoreInfo"
+      },
+      "description": "Public storefront info document (/publicStore/info) with WhatsApp contact, warranty terms, and card installment rates."
+    },
+    "/devices/{deviceId}/photos/{photoId}": {
+      "schema": {
+        "$ref": "#/entities/DevicePhoto"
+      },
+      "description": "Staff-only real unit photos attached to a smartphone in inventory."
+    },
+    "/publicCatalog/{deviceId}/photos/{photoId}": {
+      "schema": {
+        "$ref": "#/entities/PublicCatalogPhoto"
+      },
+      "description": "Public real unit photos mirrored for an available smartphone on the storefront."
     }
   }
 }

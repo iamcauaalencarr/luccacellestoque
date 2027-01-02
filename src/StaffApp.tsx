@@ -928,6 +928,7 @@ function MainShell() {
             {activeTab === 'config' && (
               <SettingsView
                 settings={settings}
+                devices={devices}
                 staff={staff}
                 preferences={userPrefs}
                 onUpdatePreferences={handleUpdatePreferences}

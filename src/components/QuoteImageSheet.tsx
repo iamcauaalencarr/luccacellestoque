@@ -32,7 +32,10 @@ import {
 } from '../utils/formatters';
 import {
   buildQuoteFilename,
+  CATALOG_TEMPLATE_IDS,
+  CATALOG_TEMPLATES,
   type CatalogPriceLabel,
+  type CatalogTemplateId,
   copyQuotePngToClipboard,
   downloadQuotePng,
   ensureQuoteFontsReady,
@@ -69,6 +72,7 @@ interface SavedQuotePrefs {
   footerCta: string;
   validityHours: ValidityHours;
   phoneVisual: PhoneVisualStyle;
+  catalogTemplate: CatalogTemplateId;
 }
 
 function loadSavedPrefs(settings: StoreSettings): SavedQuotePrefs {
@@ -78,6 +82,7 @@ function loadSavedPrefs(settings: StoreSettings): SavedQuotePrefs {
     footerCta: 'Qualquer dúvida, me chama!',
     validityHours: 24,
     phoneVisual: 'illustration',
+    catalogTemplate: 'ticket',
   };
   try {
     const raw = window.localStorage.getItem(PREFS_STORAGE_KEY);
@@ -97,6 +102,10 @@ function loadSavedPrefs(settings: StoreSettings): SavedQuotePrefs {
         parsed.phoneVisual && ['illustration', 'photo', 'none'].includes(parsed.phoneVisual)
           ? parsed.phoneVisual
           : defaults.phoneVisual,
+      catalogTemplate:
+        parsed.catalogTemplate && CATALOG_TEMPLATE_IDS.includes(parsed.catalogTemplate)
+          ? parsed.catalogTemplate
+          : defaults.catalogTemplate,
     };
   } catch {
     return defaults;
@@ -245,6 +254,93 @@ const INSTALLMENT_PRESETS: Array<{ label: string; counts: number[] }> = [
 
 const THEME_LIST: QuoteThemeId[] = ['royal_blue', 'lucca_gold', 'emerald', 'graphite'];
 
+function TemplateMiniPreview({
+  id,
+  accent,
+  active,
+}: {
+  id: CatalogTemplateId;
+  accent: string;
+  active: boolean;
+}) {
+  const stroke = active ? accent : '#52525B';
+  if (id === 'ticket') {
+    return (
+      <svg viewBox="0 0 40 48" className="w-7 h-8 shrink-0" aria-hidden="true">
+        <rect x="2" y="2" width="36" height="44" rx="5" fill={accent} fillOpacity={0.28} stroke={stroke} strokeWidth="1.5" />
+        <rect x="6" y="13" width="28" height="29" rx="4" fill="#FFFFFF" fillOpacity={0.92} />
+        <line x1="9" y1="20" x2="22" y2="20" stroke="#1E293B" strokeWidth="2" strokeLinecap="round" />
+        <line x1="25" y1="20" x2="31" y2="20" stroke={accent} strokeWidth="2.5" strokeLinecap="round" />
+        <line x1="9" y1="27" x2="31" y2="27" stroke="#CBD5E1" strokeWidth="1.5" strokeDasharray="2 2" />
+        <line x1="9" y1="33" x2="21" y2="33" stroke="#1E293B" strokeWidth="2" strokeLinecap="round" />
+        <rect x="9" y="37" width="22" height="3" rx="1.5" fill="#0F172A" />
+      </svg>
+    );
+  }
+  if (id === 'editorial') {
+    return (
+      <svg viewBox="0 0 40 48" className="w-7 h-8 shrink-0" aria-hidden="true">
+        <rect x="2" y="2" width="36" height="44" rx="3" fill="#FAF9F6" stroke={stroke} strokeWidth="1.5" />
+        <rect x="2" y="2" width="36" height="4" rx="1" fill={accent} />
+        <circle cx="20" cy="11" r="3" fill="#FFFFFF" stroke="#94A3B8" strokeWidth="1" />
+        <line x1="12" y1="17" x2="28" y2="17" stroke="#141418" strokeWidth="2" strokeLinecap="round" />
+        <line x1="7" y1="23" x2="33" y2="23" stroke="#141418" strokeWidth="1" />
+        <line x1="7" y1="28" x2="22" y2="28" stroke="#64748B" strokeWidth="1.5" strokeLinecap="round" />
+        <line x1="26" y1="28" x2="33" y2="28" stroke={accent} strokeWidth="2" strokeLinecap="round" />
+        <line x1="7" y1="33" x2="33" y2="33" stroke="#CBD5E1" strokeWidth="0.9" />
+        <line x1="7" y1="38" x2="22" y2="38" stroke="#64748B" strokeWidth="1.5" strokeLinecap="round" />
+        <rect x="7" y="41" width="26" height="3" rx="1" fill="#141418" />
+      </svg>
+    );
+  }
+  if (id === 'grid') {
+    return (
+      <svg viewBox="0 0 40 48" className="w-7 h-8 shrink-0" aria-hidden="true">
+        <rect x="2" y="2" width="36" height="44" rx="5" fill="#E2E8F0" stroke={stroke} strokeWidth="1.5" />
+        <rect x="5" y="5" width="30" height="9" rx="3" fill={accent} />
+        <rect x="5" y="17" width="13.5" height="12" rx="3" fill="#FFFFFF" />
+        <rect x="21.5" y="17" width="13.5" height="12" rx="3" fill="#FFFFFF" />
+        <rect x="5" y="31.5" width="13.5" height="11" rx="3" fill="#FFFFFF" />
+        <rect x="21.5" y="31.5" width="13.5" height="11" rx="3" fill="#FFFFFF" />
+        <rect x="7.5" y="19.5" width="8.5" height="4.5" rx="1.2" fill="#E2E8F0" />
+        <rect x="24" y="19.5" width="8.5" height="4.5" rx="1.2" fill="#E2E8F0" />
+        <rect x="7.5" y="25.5" width="6" height="1.8" rx="0.9" fill={accent} />
+        <rect x="24" y="25.5" width="6" height="1.8" rx="0.9" fill={accent} />
+      </svg>
+    );
+  }
+  if (id === 'compact') {
+    return (
+      <svg viewBox="0 0 40 48" className="w-7 h-8 shrink-0" aria-hidden="true">
+        <rect x="2" y="2" width="36" height="44" rx="4" fill="#E2E8F0" stroke={stroke} strokeWidth="1.5" />
+        <rect x="5" y="5" width="30" height="7" rx="2.5" fill={accent} />
+        <rect x="5" y="14" width="30" height="4" fill="#0F172A" />
+        <rect x="5" y="18" width="30" height="4.5" fill="#FFFFFF" />
+        <rect x="5" y="22.5" width="30" height="4.5" fill="#F1F5F9" />
+        <rect x="5" y="27" width="30" height="4.5" fill="#FFFFFF" />
+        <rect x="5" y="31.5" width="30" height="4.5" fill="#F1F5F9" />
+        <rect x="5" y="36" width="30" height="4.5" fill="#FFFFFF" />
+        <line x1="7" y1="20.2" x2="21" y2="20.2" stroke="#334155" strokeWidth="1.2" />
+        <line x1="25" y1="20.2" x2="32" y2="20.2" stroke={accent} strokeWidth="1.5" />
+        <rect x="5" y="41.5" width="30" height="2.8" rx="1.2" fill="#0F172A" />
+      </svg>
+    );
+  }
+  return (
+    <svg viewBox="0 0 40 48" className="w-7 h-8 shrink-0" aria-hidden="true">
+      <rect x="2" y="2" width="36" height="44" rx="5" fill="#09090B" stroke={stroke} strokeWidth="1.5" />
+      <rect x="2" y="2" width="36" height="2.5" rx="1" fill={accent} />
+      <line x1="6" y1="11" x2="24" y2="11" stroke="#FAFAFA" strokeWidth="2.2" strokeLinecap="round" />
+      <rect x="6" y="14" width="8" height="1.8" rx="0.9" fill={accent} />
+      <rect x="6" y="19" width="28" height="6.5" rx="2.5" fill="#18181F" stroke="#2E2E38" strokeWidth="0.9" />
+      <rect x="6" y="27.5" width="28" height="6.5" rx="2.5" fill="#18181F" stroke="#2E2E38" strokeWidth="0.9" />
+      <rect x="6" y="36" width="28" height="6.5" rx="2.5" fill={accent} fillOpacity={0.2} stroke={accent} strokeWidth="1" />
+      <line x1="24" y1="22.2" x2="31" y2="22.2" stroke={accent} strokeWidth="1.8" strokeLinecap="round" />
+      <line x1="24" y1="30.7" x2="31" y2="30.7" stroke={accent} strokeWidth="1.8" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 export function QuoteImageSheet({
   open,
   initialPayload,
@@ -295,6 +391,7 @@ export function QuoteImageSheet({
   const [addStockDeviceId, setAddStockDeviceId] = useState('');
 
   // Catalog (Tabela Lacrados / Seminovos) mode fields
+  const [catalogTemplate, setCatalogTemplate] = useState<CatalogTemplateId>('ticket');
   const [catalogCondition, setCatalogCondition] = useState<DeviceCondition>('lacrado');
   const [catalogItems, setCatalogItems] = useState<QuoteCatalogItem[]>([]);
   const [catalogPriceDrafts, setCatalogPriceDrafts] = useState<Record<string, string>>({});
@@ -327,6 +424,7 @@ export function QuoteImageSheet({
     setFooterCta(prefs.footerCta || 'Qualquer dúvida, me chama!');
     setValidityHours(prefs.validityHours);
     setPhoneVisual(prefs.phoneVisual);
+    setCatalogTemplate(prefs.catalogTemplate);
     setCopiedImg(false);
 
     const payload = initialPayload;
@@ -514,7 +612,7 @@ export function QuoteImageSheet({
     setAddCatalogStockId(firstMatching?.id || availableDevices[0]?.id || '');
   }, [open, initialPayload, availableDevices, settings]);
 
-  // Persist visual prefs when user customizes theme / city / footer / validity / visual
+  // Persist visual prefs when user customizes theme / city / footer / validity / visual / template
   useEffect(() => {
     if (!open || !wasOpenRef.current) return;
     savePrefs({
@@ -523,8 +621,9 @@ export function QuoteImageSheet({
       footerCta,
       validityHours,
       phoneVisual,
+      catalogTemplate,
     });
-  }, [open, themeId, storeSubtitle, footerCta, validityHours, phoneVisual]);
+  }, [open, themeId, storeSubtitle, footerCta, validityHours, phoneVisual, catalogTemplate]);
 
   useEffect(() => {
     if (!open) return;
@@ -608,6 +707,7 @@ export function QuoteImageSheet({
 
   const catalogData = useMemo(
     () => ({
+      templateId: catalogTemplate,
       items: catalogItems,
       catalogCondition,
       installmentCount: catalogInstallmentCount,
@@ -621,6 +721,7 @@ export function QuoteImageSheet({
       featuredSectionTitle: catalogFeaturedTitle,
     }),
     [
+      catalogTemplate,
       catalogItems,
       catalogCondition,
       catalogInstallmentCount,
@@ -813,7 +914,8 @@ export function QuoteImageSheet({
     mode,
     customerName,
     mode === 'single' ? model : undefined,
-    catalogCondition
+    catalogCondition,
+    catalogTemplate
   );
 
   const ensureValidCanvas = (): HTMLCanvasElement | null => {
@@ -943,11 +1045,19 @@ export function QuoteImageSheet({
         {/* Mode & Body Split */}
         <div className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-y-auto lg:overflow-hidden">
           {/* Left: Live Preview Canvas */}
-          <div className="lg:w-[44%] bg-[#09090B] lg:border-r border-b lg:border-b-0 border-[#26262E] p-4 sm:p-5 flex flex-col items-center justify-start lg:justify-center shrink-0 lg:overflow-y-auto">
+          <div
+            className={`lg:w-[44%] lg:border-r border-b lg:border-b-0 border-[#26262E] p-4 sm:p-5 flex flex-col items-center justify-start lg:justify-center shrink-0 lg:overflow-y-auto transition-colors ${
+              mode === 'catalog' && catalogTemplate === 'dark_premium' ? 'bg-[#18181F]' : 'bg-[#09090B]'
+            }`}
+          >
             <div className="relative w-full max-w-[300px] sm:max-w-[340px] lg:max-w-[360px] mx-auto">
               <canvas
                 ref={canvasRef}
-                className="w-full h-auto block rounded-2xl shadow-2xl border border-white/10"
+                className={`w-full h-auto block rounded-2xl shadow-2xl border ${
+                  mode === 'catalog' && catalogTemplate === 'dark_premium'
+                    ? 'border-white/25'
+                    : 'border-white/10'
+                }`}
                 aria-label="Prévia do card de orçamento em imagem"
               />
               {rendering && (
@@ -1528,6 +1638,52 @@ export function QuoteImageSheet({
             ) : (
               /* MODE 3: Tabela de Lacrados / Seminovos (Full Catalog Image) */
               <div className="space-y-3.5 pt-2 border-t border-[#202028]">
+                {/* 5 Visual Table Templates Picker */}
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-medium text-zinc-400">
+                      Modelo da Tabela (5 estilos)
+                    </span>
+                    <span className="text-[11px] text-zinc-500 truncate">
+                      {CATALOG_TEMPLATES.find((t) => t.id === catalogTemplate)?.description}
+                    </span>
+                  </div>
+                  <div
+                    role="radiogroup"
+                    aria-label="Modelo visual da tabela"
+                    className="grid grid-cols-5 gap-1.5"
+                  >
+                    {CATALOG_TEMPLATES.map((tpl) => {
+                      const active = catalogTemplate === tpl.id;
+                      const activeSwatch = QUOTE_THEMES[themeId].swatch;
+                      const previewAccent =
+                        tpl.id === 'dark_premium'
+                          ? QUOTE_THEMES[themeId].darkAccent
+                          : activeSwatch;
+                      return (
+                        <button
+                          key={tpl.id}
+                          type="button"
+                          role="radio"
+                          aria-checked={active}
+                          onClick={() => setCatalogTemplate(tpl.id)}
+                          title={tpl.description}
+                          className={`min-h-[68px] px-1 py-2 rounded-xl border flex flex-col items-center justify-center gap-1.5 transition-colors ${
+                            active
+                              ? 'bg-[#1A1A20] border-[#D4AF37] text-white'
+                              : 'bg-[#09090B] border-[#26262E] text-zinc-400 hover:border-zinc-500 hover:text-zinc-200'
+                          }`}
+                        >
+                          <TemplateMiniPreview id={tpl.id} accent={previewAccent} active={active} />
+                          <span className="text-[10px] sm:text-[11px] font-semibold leading-none whitespace-nowrap">
+                            {tpl.label}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <div className="space-y-1">
                     <label htmlFor="qi-cat-headline" className="block text-[11px] text-zinc-400">

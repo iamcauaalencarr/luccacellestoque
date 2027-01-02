@@ -55,6 +55,7 @@ import { DeviceThumbnail } from './DeviceThumbnail';
 import { getAppleColorHex } from '../utils/appleImages';
 import { WhatsAppListSheet } from './WhatsAppListSheet';
 import { buildCatalogItemsFromDevices } from './QuoteImageSheet';
+import { Iphone3DShowcase } from './Iphone3DShowcase';
 import type { QuoteInitialPayload } from '../utils/quoteImageCanvas';
 
 type InventorySort = 'recentes' | 'menor_preco' | 'maior_preco' | 'modelo';
@@ -459,29 +460,38 @@ export function InventoryView({
 
   return (
     <div className="space-y-5 sm:space-y-6">
-      {/* Header Row — Single Dominant Primary Action */}
-      <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3.5">
-        <div className="space-y-1">
-          <h1 className="font-display text-2xl sm:text-[26px] font-bold tracking-tight text-white leading-tight">
-            Estoque de Aparelhos
-          </h1>
-          <p className="text-xs sm:text-sm text-zinc-400">
-            {summary.totalAvailable} disponíveis
-            {summary.reservedCount > 0 ? ` · ${summary.reservedCount} reservados` : ''} ·{' '}
-            {summary.soldCount} {summary.soldCount === 1 ? 'baixa' : 'baixas'}
-          </p>
+      {/* Header Row — Title, Primary Action & Bare Floating 3D iPhone */}
+      <div className="flex items-center justify-between gap-4">
+        <div className="min-w-0 flex-1 space-y-3">
+          <div className="space-y-1">
+            <h1 className="font-display text-2xl sm:text-[26px] font-bold tracking-tight text-white leading-tight">
+              Estoque de Aparelhos
+            </h1>
+            <p className="text-xs sm:text-sm text-zinc-400">
+              {summary.totalAvailable} disponíveis
+              {summary.reservedCount > 0 ? ` · ${summary.reservedCount} reservados` : ''} ·{' '}
+              {summary.soldCount} {summary.soldCount === 1 ? 'baixa' : 'baixas'}
+            </p>
+          </div>
+
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={onAddDevice}
+              className="h-10 sm:h-11 px-4 sm:px-5 rounded-xl bg-[#D4AF37] hover:bg-[#E5C158] text-black font-semibold text-xs sm:text-sm inline-flex items-center justify-center gap-2 transition-all duration-150 whitespace-nowrap shrink-0 active:scale-[0.98] shadow-sm shadow-[#D4AF37]/15"
+            >
+              <Plus className="w-4 h-4 stroke-[2.5] shrink-0" />
+              <span>Novo Aparelho</span>
+            </button>
+          )}
         </div>
 
-        {isAdmin && (
-          <button
-            type="button"
-            onClick={onAddDevice}
-            className="w-full sm:w-auto h-11 px-5 rounded-xl bg-[#D4AF37] hover:bg-[#E5C158] text-black font-semibold text-sm flex items-center justify-center gap-2 transition-all duration-150 whitespace-nowrap shrink-0 active:scale-[0.98] shadow-sm shadow-[#D4AF37]/15"
-          >
-            <Plus className="w-4 h-4 stroke-[2.5] shrink-0" />
-            <span>Novo Aparelho</span>
-          </button>
-        )}
+        {/* Bare floating 3D iPhone 17 Pro */}
+        <Iphone3DShowcase
+          minimal
+          label=""
+          className="shrink-0 w-28 h-32 sm:w-36 sm:h-40 md:w-44 md:h-48"
+        />
       </div>
 
       {/* Quick Tools Action Strip (single scrollable line on mobile) */}

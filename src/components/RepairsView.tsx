@@ -1,9 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  BookOpen,
   Check,
   CheckCircle2,
   Clock,
   Copy,
+  LayoutGrid,
   Loader2,
   MessageCircle,
   Plus,
@@ -29,6 +31,10 @@ import {
 import { NEXT_REPAIR_STATUS, RepairStatusBadge } from './RepairStatusBadge';
 import { isTrackingExpired } from '../utils/trackingSecurity';
 import { getLocalRepairTrackingUrl } from '../utils/localRepairLinks';
+import { ScrewMapHub } from './ScrewMapHub';
+import { TechLibraryView } from './TechLibraryView';
+
+type RepairsSubTab = 'os' | 'mapa_parafusos' | 'biblioteca';
 
 type RepairFilter = 'abertos' | 'aguardando_peca' | 'prontos' | 'entregues' | 'cancelados' | 'todos';
 type RepairSort = 'recentes' | 'antigas' | 'maior_valor' | 'menor_valor' | 'cliente';
@@ -65,6 +71,7 @@ export function RepairsView({
   onNotify,
 }: RepairsViewProps) {
   const { profile } = useAuth();
+  const [subTab, setSubTab] = useState<RepairsSubTab>('os');
   const [search, setSearch] = useState('');
   const { debouncedValue: debouncedSearch, isPending: isSearchPending } = useDebouncedValue(
     search,
@@ -293,8 +300,57 @@ export function RepairsView({
         </button>
       </div>
 
-      {/* Compact KPI Strip */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
+      {/* Sub-navigation: Ordens de Serviço | Mapa de Parafusos | Biblioteca Técnica */}
+      <div className="flex items-center gap-1 p-1 rounded-xl bg-[#111114] border border-white/[0.08] w-fit max-w-full overflow-x-auto no-scrollbar print:hidden">
+        <button
+          type="button"
+          onClick={() => setSubTab('os')}
+          className={`h-9 px-3.5 rounded-lg text-xs font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 ${
+            subTab === 'os'
+              ? 'bg-[#D4AF37] text-black'
+              : 'text-zinc-400 hover:text-white'
+          }`}
+        >
+          <Wrench className="w-3.5 h-3.5 shrink-0" />
+          <span>Ordens de Serviço</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setSubTab('mapa_parafusos')}
+          className={`h-9 px-3.5 rounded-lg text-xs font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 ${
+            subTab === 'mapa_parafusos'
+              ? 'bg-[#D4AF37] text-black'
+              : 'text-zinc-400 hover:text-white'
+          }`}
+        >
+          <LayoutGrid className="w-3.5 h-3.5 shrink-0" />
+          <span>Mapa de Parafusos</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setSubTab('biblioteca')}
+          className={`h-9 px-3.5 rounded-lg text-xs font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 ${
+            subTab === 'biblioteca'
+              ? 'bg-[#D4AF37] text-black'
+              : 'text-zinc-400 hover:text-white'
+          }`}
+        >
+          <BookOpen className="w-3.5 h-3.5 shrink-0" />
+          <span>Biblioteca Técnica</span>
+        </button>
+      </div>
+
+      {subTab === 'mapa_parafusos' ? (
+        <ScrewMapHub storageScope="global" onNotify={onNotify} />
+      ) : subTab === 'biblioteca' ? (
+        <TechLibraryView
+          onOpenScrewMap={() => setSubTab('mapa_parafusos')}
+          onNotify={onNotify}
+        />
+      ) : (
+        <>
+          {/* Compact KPI Strip */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
         <button
           type="button"
           onClick={() => setFilter('abertos')}
@@ -712,6 +768,8 @@ export function RepairsView({
             Carregar mais OS
           </button>
         </div>
+      )}
+        </>
       )}
     </div>
   );

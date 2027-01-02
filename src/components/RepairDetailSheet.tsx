@@ -3,6 +3,7 @@ import {
   Check,
   Copy,
   ExternalLink,
+  LayoutGrid,
   Lock,
   MessageCircle,
   Pencil,
@@ -48,6 +49,7 @@ import { RepairStatusBadge, REPAIR_STATUS_STYLES } from './RepairStatusBadge';
 import { RepairPhotosSection } from './RepairPhotosSection';
 import { RepairChecklistSection } from './RepairChecklistSection';
 import { RepairWarrantySheet } from './RepairWarrantySheet';
+import { ScrewMapModal } from './ScrewMapModal';
 
 interface RepairDetailSheetProps {
   repair: RepairOrder | null;
@@ -81,6 +83,7 @@ export function RepairDetailSheet({
     justDelivered: boolean;
     deliveredAtFallback: Date | null;
   }>({ open: false, justDelivered: false, deliveredAtFallback: null });
+  const [screwMapOpen, setScrewMapOpen] = useState(false);
 
   useEffect(() => {
     if (!repair) return;
@@ -90,18 +93,26 @@ export function RepairDetailSheet({
     setManagingLink(null);
     setConfirmLinkAction(null);
     setWarrantyModal({ open: false, justDelivered: false, deliveredAtFallback: null });
+    setScrewMapOpen(false);
   }, [repair?.id]);
 
   useEffect(() => {
     if (!repair) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !updatingStatus && !deleting && !managingLink && !warrantyModal.open) {
+      if (
+        e.key === 'Escape' &&
+        !updatingStatus &&
+        !deleting &&
+        !managingLink &&
+        !warrantyModal.open &&
+        !screwMapOpen
+      ) {
         onClose();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [repair, updatingStatus, deleting, managingLink, warrantyModal.open, onClose]);
+  }, [repair, updatingStatus, deleting, managingLink, warrantyModal.open, screwMapOpen, onClose]);
 
   if (!repair || !profile) return null;
 
@@ -686,6 +697,18 @@ export function RepairDetailSheet({
               ) : null}
               <span>Aberta em {formatTimestamp(repair.createdAt)}</span>
             </div>
+
+            <button
+              type="button"
+              onClick={() => setScrewMapOpen(true)}
+              className="w-full min-h-[42px] px-3.5 rounded-xl bg-[#16161C] hover:bg-[#1E1E26] border border-[#26262E] hover:border-[#D4AF37]/40 text-zinc-100 text-xs font-semibold flex items-center justify-between gap-2 transition-colors"
+            >
+              <span className="inline-flex items-center gap-2">
+                <LayoutGrid className="w-4 h-4 text-[#D4AF37] shrink-0" />
+                <span>Abrir mapa de parafusos ({repair.deviceModel})</span>
+              </span>
+              <span className="text-[11px] text-[#D4AF37] font-medium shrink-0">Bancada →</span>
+            </button>
           </div>
 
           {/* Inspection Checklist (Entrada / Entrega) */}
@@ -821,6 +844,15 @@ export function RepairDetailSheet({
         onClose={() =>
           setWarrantyModal({ open: false, justDelivered: false, deliveredAtFallback: null })
         }
+        onNotify={onNotify}
+      />
+
+      <ScrewMapModal
+        open={screwMapOpen}
+        deviceModel={repair.deviceModel}
+        orderCode={repair.orderCode}
+        repairId={repair.id}
+        onClose={() => setScrewMapOpen(false)}
         onNotify={onNotify}
       />
     </div>

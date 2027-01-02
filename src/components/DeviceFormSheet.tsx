@@ -8,6 +8,8 @@ import {
   type StoreSettings,
 } from '../types';
 import { createDevice, updateDevice } from '../services/storeService';
+import { addDevicePhoto } from '../services/devicePhotoService';
+import { DevicePhotoManager } from './DevicePhotoManager';
 import { useAuth } from '../contexts/AuthContext';
 import {
   formatDeviceModelName,
@@ -129,6 +131,7 @@ export function DeviceFormSheet({
   const [imei, setImei] = useState('');
   const [scannerOpen, setScannerOpen] = useState(false);
   const [notes, setNotes] = useState('');
+  const [pendingPhotos, setPendingPhotos] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [initialSnapshot, setInitialSnapshot] = useState('');
@@ -207,6 +210,7 @@ export function DeviceFormSheet({
       setNotes('');
       setInitialSnapshot(buildSnapshot('iphone', '', settings.defaultStorageGb, cond, bat, '', variants, '', '', ''));
     }
+    setPendingPhotos([]);
     setConfirmDiscard(false);
     setTouched({});
     setDraftSavedAt(null);
@@ -515,11 +519,21 @@ export function DeviceFormSheet({
         clearDraft(draftKey);
         onSuccess('Aparelho atualizado no estoque.');
       } else {
-        await createDevice(payload, {
+        const newDeviceId = await createDevice(payload, {
           uid: profile.uid,
           displayName: profile.displayName,
           role: profile.role,
         });
+        if (pendingPhotos.length > 0) {
+          for (let i = 0; i < pendingPhotos.length; i++) {
+            await addDevicePhoto(newDeviceId, true, pendingPhotos[i], i, {
+              uid: profile.uid,
+              displayName: profile.displayName,
+              role: profile.role,
+            });
+          }
+          setPendingPhotos([]);
+        }
         clearDraft(draftKey);
         onSuccess('Aparelho cadastrado no estoque.');
       }
@@ -1014,6 +1028,19 @@ export function DeviceFormSheet({
                 className="w-full min-h-[48px] px-3.5 rounded-xl bg-[#09090B] border border-[#26262E] text-white placeholder:text-zinc-600 text-base sm:text-sm focus:outline-none focus:border-[#D4AF37]"
               />
             </div>
+
+            <DevicePhotoManager
+              deviceId={editingDevice?.id || null}
+              isAvailable={!editingDevice || editingDevice.status === 'disponivel'}
+              actor={{
+                uid: profile.uid,
+                displayName: profile.displayName,
+                role: profile.role,
+              }}
+              pendingDataUrls={pendingPhotos}
+              onPendingChange={setPendingPhotos}
+              onNotifyError={onError}
+            />
           </div>
 
           {confirmDiscard ? (

@@ -16,9 +16,46 @@ import {
 
 export type QuoteMode = 'single' | 'multi' | 'catalog';
 export type QuoteThemeId = 'royal_blue' | 'lucca_gold' | 'emerald' | 'graphite';
+export type CatalogTemplateId = 'ticket' | 'editorial' | 'grid' | 'compact' | 'dark_premium';
 export type PhoneVisualStyle = 'illustration' | 'photo' | 'none';
 export type ValidityHours = 0 | 2 | 6 | 12 | 24 | 48;
 export type CatalogPriceLabel = 'à vista' | 'no Pix' | 'Pix / à vista';
+
+export interface CatalogTemplateMeta {
+  id: CatalogTemplateId;
+  label: string;
+  description: string;
+}
+
+export const CATALOG_TEMPLATES: CatalogTemplateMeta[] = [
+  {
+    id: 'ticket',
+    label: 'Clássico',
+    description: 'Card em ticket colorido com destaque recortado',
+  },
+  {
+    id: 'editorial',
+    label: 'Editorial',
+    description: 'Fundo claro de vitrine com linhas finas e visual boutique',
+  },
+  {
+    id: 'grid',
+    label: 'Vitrine',
+    description: 'Grade de 2 colunas com fotos em destaque para redes sociais',
+  },
+  {
+    id: 'compact',
+    label: 'Compacto',
+    description: 'Lista em tabela densa ideal para estoques maiores',
+  },
+  {
+    id: 'dark_premium',
+    label: 'Dark',
+    description: 'Fundo escuro estilo showroom com preços em alto contraste',
+  },
+];
+
+export const CATALOG_TEMPLATE_IDS: CatalogTemplateId[] = CATALOG_TEMPLATES.map((t) => t.id);
 
 export interface QuoteTheme {
   id: QuoteThemeId;
@@ -44,6 +81,9 @@ export interface QuoteTheme {
   phoneWaveMid: string;
   phoneWaveBottom: string;
   phoneWaveLight: string;
+  darkAccent: string;
+  darkGlow: string;
+  darkSoftBg: string;
 }
 
 export const QUOTE_THEMES: Record<QuoteThemeId, QuoteTheme> = {
@@ -71,6 +111,9 @@ export const QUOTE_THEMES: Record<QuoteThemeId, QuoteTheme> = {
     phoneWaveMid: '#2458E6',
     phoneWaveBottom: '#4E8EFF',
     phoneWaveLight: '#8CB8FF',
+    darkAccent: '#60A5FA',
+    darkGlow: 'rgba(37, 99, 235, 0.28)',
+    darkSoftBg: 'rgba(59, 130, 246, 0.12)',
   },
   lucca_gold: {
     id: 'lucca_gold',
@@ -96,6 +139,9 @@ export const QUOTE_THEMES: Record<QuoteThemeId, QuoteTheme> = {
     phoneWaveMid: '#8C6C1F',
     phoneWaveBottom: '#C99F32',
     phoneWaveLight: '#EED27B',
+    darkAccent: '#E8C55A',
+    darkGlow: 'rgba(212, 175, 55, 0.24)',
+    darkSoftBg: 'rgba(212, 175, 55, 0.11)',
   },
   emerald: {
     id: 'emerald',
@@ -121,6 +167,9 @@ export const QUOTE_THEMES: Record<QuoteThemeId, QuoteTheme> = {
     phoneWaveMid: '#0D7D5B',
     phoneWaveBottom: '#29B288',
     phoneWaveLight: '#7ADDC0',
+    darkAccent: '#34D399',
+    darkGlow: 'rgba(16, 185, 129, 0.25)',
+    darkSoftBg: 'rgba(16, 185, 129, 0.12)',
   },
   graphite: {
     id: 'graphite',
@@ -146,6 +195,9 @@ export const QUOTE_THEMES: Record<QuoteThemeId, QuoteTheme> = {
     phoneWaveMid: '#334155',
     phoneWaveBottom: '#64748B',
     phoneWaveLight: '#94A3B8',
+    darkAccent: '#E2E8F0',
+    darkGlow: 'rgba(148, 163, 184, 0.20)',
+    darkSoftBg: 'rgba(226, 232, 240, 0.09)',
   },
 };
 
@@ -197,6 +249,7 @@ export interface QuoteCatalogItem {
 }
 
 export interface QuoteCatalogData {
+  templateId?: CatalogTemplateId;
   items: QuoteCatalogItem[];
   catalogCondition?: 'lacrado' | 'seminovo';
   installmentCount: number; // 0 = hide installment column
@@ -1381,7 +1434,8 @@ function drawColorTokenLines(
   lineHeight: number,
   fontSize: number,
   mutedColor: string,
-  sepColor: string
+  sepColor: string,
+  darkSurface = false
 ) {
   ctx.font = `500 ${fontSize}px ${BODY_FONT}`;
   ctx.textAlign = 'left';
@@ -1406,7 +1460,11 @@ function drawColorTokenLines(
         ctx.arc(cx + dotR, dy, dotR, 0, Math.PI * 2);
         ctx.fillStyle = tok.dot.hex;
         ctx.fill();
-        if (tok.dot.border) {
+        if (darkSurface) {
+          ctx.lineWidth = 1.5;
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.38)';
+          ctx.stroke();
+        } else if (tok.dot.border) {
           ctx.lineWidth = 1.5;
           ctx.strokeStyle = 'rgba(15, 23, 42, 0.22)';
           ctx.stroke();
@@ -1429,21 +1487,31 @@ function drawCatalogDeviceThumbnail(
   w: number,
   h: number,
   isFeatured: boolean,
-  theme: QuoteTheme
+  theme: QuoteTheme,
+  darkSurface = false
 ) {
   const radius = 16;
+  const hasPhoto = Boolean(img && img.naturalWidth > 0 && img.naturalHeight > 0);
 
-  // Soft white backing tile so transparent PNGs and white-bg JPGs both sit cleanly
+  // Soft backing tile: white for real studio photos, subtle dark glass for missing-photo fallback on dark template
   ctx.save();
   drawRoundRect(ctx, x, y, w, h, radius);
-  ctx.fillStyle = isFeatured ? '#FFFFFF' : '#F8FAFC';
-  ctx.fill();
-  ctx.lineWidth = 1.5;
-  ctx.strokeStyle = isFeatured ? 'rgba(15, 23, 42, 0.08)' : 'rgba(15, 23, 42, 0.06)';
-  ctx.stroke();
+  if (darkSurface && !hasPhoto) {
+    ctx.fillStyle = isFeatured ? 'rgba(255, 255, 255, 0.08)' : 'rgba(255, 255, 255, 0.05)';
+    ctx.fill();
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = isFeatured ? 'rgba(255, 255, 255, 0.20)' : 'rgba(255, 255, 255, 0.12)';
+    ctx.stroke();
+  } else {
+    ctx.fillStyle = isFeatured ? '#FFFFFF' : '#F8FAFC';
+    ctx.fill();
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = isFeatured ? 'rgba(15, 23, 42, 0.08)' : 'rgba(15, 23, 42, 0.06)';
+    ctx.stroke();
+  }
   ctx.restore();
 
-  if (img && img.naturalWidth > 0 && img.naturalHeight > 0) {
+  if (hasPhoto && img) {
     const pad = 6;
     const availW = w - pad * 2;
     const availH = h - pad * 2;
@@ -1464,14 +1532,14 @@ function drawCatalogDeviceThumbnail(
     const py = y + (h - ph) / 2;
     ctx.save();
     drawRoundRect(ctx, px, py, pw, ph, pw * 0.22);
-    ctx.fillStyle = theme.accentSoft;
+    ctx.fillStyle = darkSurface ? 'rgba(255, 255, 255, 0.10)' : theme.accentSoft;
     ctx.fill();
     ctx.lineWidth = 2;
-    ctx.strokeStyle = 'rgba(15, 23, 42, 0.16)';
+    ctx.strokeStyle = darkSurface ? 'rgba(255, 255, 255, 0.28)' : 'rgba(15, 23, 42, 0.16)';
     ctx.stroke();
     // Dynamic island pill inside fallback silhouette
     drawRoundRect(ctx, px + pw * 0.3, py + ph * 0.1, pw * 0.4, ph * 0.05, 4);
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.20)';
+    ctx.fillStyle = darkSurface ? 'rgba(255, 255, 255, 0.36)' : 'rgba(15, 23, 42, 0.20)';
     ctx.fill();
     ctx.restore();
   }
@@ -1635,7 +1703,7 @@ function drawCatalogRow(
   }
 }
 
-export async function renderCatalogQuoteCanvas(
+async function renderCatalogTicketCanvas(
   canvas: HTMLCanvasElement,
   common: QuoteCommonConfig,
   data: QuoteCatalogData
@@ -1905,6 +1973,1380 @@ export async function renderCatalogQuoteCanvas(
   );
 }
 
+/** Helper to preload the brand logo and (optionally) product thumbnails for catalog templates. */
+async function loadCatalogAssets(validItems: QuoteCatalogItem[], showPhoto: boolean) {
+  const [logoImg, photoResults] = await Promise.all([
+    loadBrandLogoImage(),
+    showPhoto
+      ? Promise.all(
+          validItems.map((item) => {
+            const firstColor = splitColorNames(item.colors || '')[0];
+            return loadDevicePhoto(item.model, firstColor);
+          })
+        )
+      : Promise.resolve(validItems.map(() => null)),
+  ]);
+  const photoMap = new Map<string, HTMLImageElement | null>();
+  validItems.forEach((item, idx) => {
+    photoMap.set(item.id, photoResults[idx] || null);
+  });
+  return { logoImg, photoMap };
+}
+
+/** Helper to draw clean centered emblem circle for Editorial / Grid headers. */
+function drawCircularLogo(
+  ctx: CanvasRenderingContext2D,
+  logoImg: HTMLImageElement | null,
+  cx: number,
+  cy: number,
+  radius: number,
+  storeName: string,
+  accentColor: string,
+  ringColor?: string
+) {
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fill();
+  if (ringColor) {
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = ringColor;
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  if (logoImg) {
+    const aspect = logoImg.width && logoImg.height ? logoImg.width / logoImg.height : 0.86;
+    const drawH = radius * 1.32;
+    const drawW = drawH * aspect;
+    ctx.drawImage(logoImg, cx - drawW / 2, cy - drawH / 2, drawW, drawH);
+  } else {
+    ctx.font = `800 ${Math.round(radius * 0.62)}px ${DISPLAY_FONT}`;
+    ctx.fillStyle = accentColor;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText((storeName.trim().slice(0, 2) || 'LC').toUpperCase(), cx, cy + 2);
+  }
+}
+
+/**
+ * Template 2: EDITORIAL (Luxo / Boutique)
+ * Light off-white gallery aesthetic, thin accent top stripe, centered serif-inspired spacing,
+ * crisp hairline row dividers, framed featured spotlight block.
+ */
+async function renderCatalogEditorialCanvas(
+  canvas: HTMLCanvasElement,
+  common: QuoteCommonConfig,
+  data: QuoteCatalogData
+): Promise<void> {
+  const theme = QUOTE_THEMES[common.themeId];
+  const W = 1080;
+  const pageBg = '#FAF9F6';
+  const ink = '#141418';
+  const muted = '#64666E';
+  const hairline = 'rgba(20, 20, 24, 0.12)';
+
+  const validItems = data.items.filter((i) => i.model.trim() && i.price > 0);
+  const regularItems = validItems.filter((i) => !i.featured);
+  const featuredItems = validItems.filter((i) => i.featured);
+  const compact = validItems.length >= 9;
+  const isSeminovo = data.catalogCondition === 'seminovo';
+
+  const padX = 72;
+  const innerW = W - padX * 2;
+  const xLeft = padX;
+  const xRight = W - padX;
+  const showPhoto = data.showDevicePhotos;
+  const showInst = data.installmentCount > 0;
+  const hasWarranty = Boolean(data.warrantyNote?.trim());
+
+  const topAccentH = 14;
+  const headerH = hasWarranty ? 404 : 362;
+
+  const measureCtx = document.createElement('canvas').getContext('2d');
+  const thumbW = showPhoto ? (compact ? 68 : 80) : 0;
+  const thumbGap = showPhoto ? 24 : 0;
+  const numReserve = 50;
+  const rightColW = showInst ? 270 : 220;
+  const leftColW = Math.max(200, innerW - numReserve - thumbW - thumbGap - rightColW - 20);
+
+  const getRowH = (item: QuoteCatalogItem): number => {
+    const base = showPhoto ? (compact ? 116 : 134) : compact ? 104 : 118;
+    if (!measureCtx) return base;
+    const lines = layoutColorTokens(
+      measureCtx,
+      splitColorNames(item.colors || ''),
+      leftColW,
+      compact ? 20 : 22,
+      data.showColorDots
+    );
+    if (lines.length >= 3) return base + 38;
+    if (lines.length === 2) return base + 18;
+    return base;
+  };
+
+  const regHeights = regularItems.map(getRowH);
+  const featHeights = featuredItems.map(getRowH);
+  const regBlockH = regHeights.reduce((a, b) => a + b, 0);
+  const featBlockH = featHeights.reduce((a, b) => a + b, 0);
+  const featBoxH = featuredItems.length > 0 ? 74 + featBlockH + 14 : 0;
+  const sectionGap = regularItems.length > 0 && featuredItems.length > 0 ? 44 : 0;
+  const colHeaderH = validItems.length > 0 ? 48 : 0;
+  const footerH = 104;
+  const bottomPad = 60;
+
+  const H =
+    topAccentH +
+    headerH +
+    (validItems.length === 0 ? 220 : colHeaderH + regBlockH + sectionGap + featBoxH) +
+    52 +
+    footerH +
+    bottomPad;
+
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+
+  const { logoImg, photoMap } = await loadCatalogAssets(validItems, showPhoto);
+
+  // Canvas & outer hairline gallery frame
+  ctx.fillStyle = pageBg;
+  ctx.fillRect(0, 0, W, H);
+
+  ctx.fillStyle = theme.accent;
+  ctx.fillRect(0, 0, W, topAccentH);
+
+  ctx.save();
+  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = 'rgba(20, 20, 24, 0.08)';
+  ctx.strokeRect(28, 34, W - 56, H - 62);
+  ctx.restore();
+
+  // Centered brand header
+  const logoR = 46;
+  const logoCy = topAccentH + 86;
+  drawCircularLogo(ctx, logoImg, W / 2, logoCy, logoR, common.storeName, theme.accent, hairline);
+
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'alphabetic';
+  const storeName = formatTitleName(common.storeName || 'Lucca Cell').toUpperCase();
+  ctx.font = `700 21px ${DISPLAY_FONT}`;
+  ctx.fillStyle = ink;
+  ctx.fillText(storeName, W / 2, logoCy + logoR + 36, innerW);
+
+  if (common.storeSubtitle?.trim()) {
+    ctx.font = `400 20px ${BODY_FONT}`;
+    ctx.fillStyle = muted;
+    ctx.fillText(common.storeSubtitle.trim(), W / 2, logoCy + logoR + 66, innerW);
+  }
+
+  // Thin ornamental hairline rule under store identity
+  const ruleY = logoCy + logoR + 94;
+  ctx.strokeStyle = theme.accent;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(W / 2 - 44, ruleY);
+  ctx.lineTo(W / 2 + 44, ruleY);
+  ctx.stroke();
+
+  // Headline (single crisp centered line if possible)
+  const rawHeadline = (
+    data.customHeadline?.trim() || (isSeminovo ? 'Tabela de Seminovos' : 'Tabela de Lacrados')
+  ).replace(/\n+/g, ' ');
+  const headlineSize = fitFontSize(ctx, rawHeadline, 800, DISPLAY_FONT, 58, 36, innerW);
+  ctx.font = `800 ${headlineSize}px ${DISPLAY_FONT}`;
+  ctx.fillStyle = ink;
+  ctx.fillText(rawHeadline, W / 2, ruleY + 68, innerW);
+
+  if (hasWarranty) {
+    ctx.font = `500 22px ${BODY_FONT}`;
+    ctx.fillStyle = muted;
+    ctx.fillText(data.warrantyNote!.trim(), W / 2, ruleY + 110, innerW);
+  }
+
+  let cursorY = topAccentH + headerH;
+  const rates = getCardBrandRates(common.installmentRates, data.cardBrand);
+
+  const drawEditorialRow = (
+    item: QuoteCatalogItem,
+    indexLabel: string,
+    rowTop: number,
+    rowH: number,
+    leftX: number,
+    rightX: number,
+    showBottomRule: boolean,
+    isFeaturedRow: boolean
+  ) => {
+    const availW = rightX - leftX;
+    const textX = leftX + numReserve + thumbW + thumbGap;
+    const rowLeftColW = Math.max(190, availW - numReserve - thumbW - thumbGap - rightColW - 20);
+    const midY = rowTop + rowH / 2;
+
+    // Editorial index number
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+    ctx.font = `600 20px ${BODY_FONT}`;
+    ctx.fillStyle = isFeaturedRow ? theme.accentSoftText : '#9CA3AF';
+    ctx.fillText(indexLabel, leftX, midY + 7);
+
+    // Optional sharp framed product photo
+    if (showPhoto) {
+      const th = compact ? 80 : 94;
+      drawCatalogDeviceThumbnail(
+        ctx,
+        photoMap.get(item.id) || null,
+        leftX + numReserve,
+        rowTop + (rowH - th) / 2,
+        thumbW,
+        th,
+        isFeaturedRow,
+        theme
+      );
+    }
+
+    // Model + colors
+    const modelLabel = `${formatDeviceModelName(item.model)} ${formatStorageCompact(item.storageGb || 128)}`;
+    const colorFontSize = compact ? 20 : 22;
+    const colorLines = layoutColorTokens(
+      ctx,
+      splitColorNames(item.colors || ''),
+      rowLeftColW,
+      colorFontSize,
+      data.showColorDots
+    );
+    const titleSize = fitFontSize(ctx, modelLabel, 700, DISPLAY_FONT, compact ? 28 : 31, 22, rowLeftColW);
+    const colorBlockH = colorLines.length > 0 ? 10 + colorLines.length * (compact ? 26 : 29) : 0;
+    const blockH = titleSize + colorBlockH;
+    const titleY = rowTop + (rowH - blockH) / 2 + titleSize * 0.84;
+
+    ctx.textAlign = 'left';
+    ctx.font = `700 ${titleSize}px ${DISPLAY_FONT}`;
+    ctx.fillStyle = ink;
+    ctx.fillText(modelLabel, textX, titleY, rowLeftColW);
+
+    if (colorLines.length > 0) {
+      drawColorTokenLines(
+        ctx,
+        colorLines,
+        textX,
+        titleY + (compact ? 29 : 32),
+        compact ? 26 : 29,
+        colorFontSize,
+        muted,
+        '#CBD5E1'
+      );
+    }
+
+    // Price block right aligned
+    const priceStr = formatQuoteBRL(item.price);
+    ctx.textAlign = 'right';
+    if (showInst) {
+      const inst = calculateInstallment(
+        item.price,
+        data.installmentCount,
+        rates,
+        data.applyCardFee,
+        common.cardFeeCalculationMode
+      );
+      const priceSize = fitFontSize(ctx, priceStr, 800, DISPLAY_FONT, compact ? 34 : 38, 24, rightColW);
+      ctx.font = `800 ${priceSize}px ${DISPLAY_FONT}`;
+      ctx.fillStyle = theme.accent;
+      ctx.fillText(priceStr, rightX, midY - 4);
+
+      const subStr = `${data.priceLabel || 'à vista'}  ·  ${inst.count}× ${formatQuoteBRL(inst.installmentValue, true)}`;
+      const subSize = fitFontSize(ctx, subStr, 500, BODY_FONT, 19, 15, rightColW);
+      ctx.font = `500 ${subSize}px ${BODY_FONT}`;
+      ctx.fillStyle = muted;
+      ctx.fillText(subStr, rightX, midY + 26);
+    } else {
+      const priceSize = fitFontSize(ctx, priceStr, 800, DISPLAY_FONT, compact ? 38 : 42, 26, rightColW);
+      ctx.font = `800 ${priceSize}px ${DISPLAY_FONT}`;
+      ctx.fillStyle = theme.accent;
+      ctx.fillText(priceStr, rightX, midY + 4);
+      ctx.font = `500 19px ${BODY_FONT}`;
+      ctx.fillStyle = muted;
+      ctx.fillText(data.priceLabel || 'à vista', rightX, midY + 32);
+    }
+
+    if (showBottomRule) {
+      ctx.beginPath();
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = hairline;
+      ctx.moveTo(leftX, rowTop + rowH);
+      ctx.lineTo(rightX, rowTop + rowH);
+      ctx.stroke();
+    }
+  };
+
+  if (validItems.length === 0) {
+    ctx.textAlign = 'center';
+    ctx.font = `600 28px ${DISPLAY_FONT}`;
+    ctx.fillStyle = muted;
+    ctx.fillText('Adicione aparelhos para montar a tabela', W / 2, cursorY + 110);
+  } else {
+    // Column headers
+    ctx.textAlign = 'left';
+    ctx.font = `700 17px ${DISPLAY_FONT}`;
+    ctx.fillStyle = muted;
+    ctx.fillText(isSeminovo ? 'MODELO · COR · BATERIA' : 'MODELO E CORES', xLeft, cursorY + 24);
+    ctx.textAlign = 'right';
+    ctx.fillText(
+      showInst ? `VALOR / ${data.installmentCount}×` : (data.priceLabel || 'À VISTA').toUpperCase(),
+      xRight,
+      cursorY + 24
+    );
+    cursorY += colHeaderH;
+
+    ctx.beginPath();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = ink;
+    ctx.moveTo(xLeft, cursorY);
+    ctx.lineTo(xRight, cursorY);
+    ctx.stroke();
+
+    let seq = 1;
+    regularItems.forEach((item, idx) => {
+      const rh = regHeights[idx];
+      drawEditorialRow(
+        item,
+        String(seq++).padStart(2, '0'),
+        cursorY,
+        rh,
+        xLeft,
+        xRight,
+        idx < regularItems.length - 1,
+        false
+      );
+      cursorY += rh;
+    });
+
+    if (featuredItems.length > 0) {
+      cursorY += sectionGap;
+      const boxX = xLeft - 18;
+      const boxW = innerW + 36;
+      ctx.save();
+      drawRoundRect(ctx, boxX, cursorY, boxW, featBoxH, 12);
+      ctx.fillStyle = theme.accentSoft;
+      ctx.fill();
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = theme.accent;
+      ctx.globalAlpha = 0.28;
+      ctx.stroke();
+      ctx.restore();
+
+      const secTitle = (data.featuredSectionTitle?.trim() || 'Lançamentos').toUpperCase();
+      ctx.textAlign = 'center';
+      ctx.font = `800 19px ${DISPLAY_FONT}`;
+      ctx.fillStyle = theme.accentSoftText;
+      const labelW = ctx.measureText(secTitle).width;
+      const titleY = cursorY + 42;
+      ctx.fillText(secTitle, W / 2, titleY);
+
+      ctx.strokeStyle = theme.accent;
+      ctx.globalAlpha = 0.35;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(xLeft + 12, titleY - 6);
+      ctx.lineTo(W / 2 - labelW / 2 - 20, titleY - 6);
+      ctx.moveTo(W / 2 + labelW / 2 + 20, titleY - 6);
+      ctx.lineTo(xRight - 12, titleY - 6);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+
+      cursorY += 68;
+      featuredItems.forEach((item, idx) => {
+        const rh = featHeights[idx];
+        drawEditorialRow(
+          item,
+          String(seq++).padStart(2, '0'),
+          cursorY,
+          rh,
+          xLeft + 10,
+          xRight - 10,
+          idx < featuredItems.length - 1,
+          true
+        );
+        cursorY += rh;
+      });
+    }
+  }
+
+  // Minimal sharp footer
+  const validityText =
+    common.validityLabelOverride !== undefined
+      ? common.validityLabelOverride
+      : formatValidityDeadline(common.validityHours);
+  drawFooterBanner(ctx, xLeft, H - bottomPad - footerH, innerW, footerH, common.footerCta, validityText, theme);
+}
+
+/**
+ * Template 3: GRID / VITRINE (Grade de 2 Colunas)
+ * Visual showcase catalog with 2-column product cards and wide spotlight banners for featured items.
+ */
+async function renderCatalogGridCanvas(
+  canvas: HTMLCanvasElement,
+  common: QuoteCommonConfig,
+  data: QuoteCatalogData
+): Promise<void> {
+  const theme = QUOTE_THEMES[common.themeId];
+  const W = 1080;
+  const pageBg = '#F1F3F7';
+  const cardBg = '#FFFFFF';
+  const ink = '#0F172A';
+  const muted = '#64748B';
+
+  const validItems = data.items.filter((i) => i.model.trim() && i.price > 0);
+  const featuredItems = validItems.filter((i) => i.featured);
+  const regularItems = validItems.filter((i) => !i.featured);
+  const showPhoto = data.showDevicePhotos;
+  const showInst = data.installmentCount > 0;
+  const isSeminovo = data.catalogCondition === 'seminovo';
+
+  const padX = 48;
+  const innerW = W - padX * 2;
+  const gap = 24;
+  const colW = (innerW - gap) / 2;
+
+  const headerH = 264;
+  const featBannerH = showPhoto ? 228 : 178;
+  const featHeaderH = featuredItems.length > 0 ? 52 : 0;
+  const featGap = 20;
+  const featTotalH =
+    featuredItems.length > 0
+      ? featHeaderH + featuredItems.length * featBannerH + (featuredItems.length - 1) * featGap + 30
+      : 0;
+
+  // Regular items paired into rows; if odd count, final item renders as a wide horizontal card
+  const hasOddTail = regularItems.length % 2 === 1;
+  const pairedItems = hasOddTail ? regularItems.slice(0, -1) : regularItems;
+  const oddTailItem = hasOddTail ? regularItems[regularItems.length - 1] : null;
+  const pairRows = pairedItems.length / 2;
+  const pairCardH = showPhoto ? (showInst ? 406 : 368) : showInst ? 252 : 216;
+  const tailCardH = showPhoto ? 216 : 168;
+
+  const regTotalH =
+    pairRows * pairCardH +
+    Math.max(0, pairRows - 1) * gap +
+    (oddTailItem ? (pairRows > 0 ? gap : 0) + tailCardH : 0);
+
+  const footerH = 108;
+  const H =
+    padX +
+    headerH +
+    30 +
+    (validItems.length === 0 ? 240 : featTotalH + regTotalH) +
+    34 +
+    footerH +
+    padX;
+
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+
+  const { logoImg, photoMap } = await loadCatalogAssets(validItems, showPhoto);
+
+  // Soft neutral canvas
+  ctx.fillStyle = pageBg;
+  ctx.fillRect(0, 0, W, H);
+
+  // Hero Rounded Gradient Header Banner
+  const hx = padX;
+  const hy = padX;
+  ctx.save();
+  drawRoundRect(ctx, hx, hy, innerW, headerH, 36);
+  const hGrad = ctx.createLinearGradient(hx, hy, hx + innerW, hy + headerH);
+  hGrad.addColorStop(0, theme.bgTop);
+  hGrad.addColorStop(1, theme.bgBottom);
+  ctx.fillStyle = hGrad;
+  ctx.fill();
+  ctx.restore();
+
+  // Subtle decorative glow inside banner
+  ctx.save();
+  drawRoundRect(ctx, hx, hy, innerW, headerH, 36);
+  ctx.clip();
+  const glow = ctx.createRadialGradient(hx + innerW * 0.85, hy + 40, 20, hx + innerW * 0.85, hy + 40, 420);
+  glow.addColorStop(0, 'rgba(255,255,255,0.14)');
+  glow.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = glow;
+  ctx.fillRect(hx, hy, innerW, headerH);
+  ctx.restore();
+
+  // Store logo + info left, badge/count right
+  drawCircularLogo(ctx, logoImg, hx + 82, hy + 72, 38, common.storeName, theme.accent);
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+  ctx.font = `700 26px ${DISPLAY_FONT}`;
+  ctx.fillStyle = theme.headerText;
+  ctx.fillText(formatTitleName(common.storeName || 'Lucca Cell'), hx + 136, hy + 68, innerW - 360);
+  if (common.storeSubtitle?.trim()) {
+    ctx.font = `400 19px ${BODY_FONT}`;
+    ctx.fillStyle = theme.headerMuted;
+    ctx.fillText(common.storeSubtitle.trim(), hx + 136, hy + 96, innerW - 360);
+  }
+
+  if (validItems.length > 0) {
+    const countText = `${validItems.length} ${validItems.length === 1 ? 'modelo' : 'modelos'}`;
+    ctx.font = `700 19px ${DISPLAY_FONT}`;
+    const cw = ctx.measureText(countText).width + 32;
+    drawRoundRect(ctx, hx + innerW - 36 - cw, hy + 50, cw, 44, 22);
+    ctx.fillStyle = 'rgba(255,255,255,0.16)';
+    ctx.fill();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillText(countText, hx + innerW - 36 - cw / 2, hy + 72);
+  }
+
+  // Big title inside header banner
+  const headline = (
+    data.customHeadline?.trim() || (isSeminovo ? 'Vitrine de Seminovos' : 'Vitrine de Lacrados')
+  ).replace(/\n+/g, ' ');
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+  const hSize = fitFontSize(ctx, headline, 800, DISPLAY_FONT, 54, 34, innerW - 88);
+  ctx.font = `800 ${hSize}px ${DISPLAY_FONT}`;
+  ctx.fillStyle = theme.headerText;
+  ctx.fillText(headline, hx + 44, hy + 188, innerW - 88);
+
+  if (data.warrantyNote?.trim()) {
+    ctx.font = `500 22px ${BODY_FONT}`;
+    ctx.fillStyle = theme.headerMuted;
+    ctx.fillText(data.warrantyNote.trim(), hx + 44, hy + 228, innerW - 88);
+  }
+
+  let cursorY = hy + headerH + 30;
+  const rates = getCardBrandRates(common.installmentRates, data.cardBrand);
+
+  const drawWideCard = (item: QuoteCatalogItem, top: number, cardH: number, isFeaturedCard: boolean) => {
+    ctx.save();
+    ctx.shadowColor = 'rgba(15, 23, 42, 0.06)';
+    ctx.shadowBlur = 22;
+    ctx.shadowOffsetY = 8;
+    drawRoundRect(ctx, padX, top, innerW, cardH, 28);
+    ctx.fillStyle = isFeaturedCard ? '#FFFFFF' : cardBg;
+    ctx.fill();
+    if (isFeaturedCard) {
+      ctx.lineWidth = 2.5;
+      ctx.strokeStyle = theme.accent;
+      ctx.stroke();
+    } else {
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = 'rgba(15, 23, 42, 0.06)';
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    const innerPad = 24;
+    const thumbSizeW = showPhoto ? 156 : 0;
+    const thumbSizeH = showPhoto ? cardH - innerPad * 2 : 0;
+    if (showPhoto) {
+      drawCatalogDeviceThumbnail(
+        ctx,
+        photoMap.get(item.id) || null,
+        padX + innerPad,
+        top + innerPad,
+        thumbSizeW,
+        thumbSizeH,
+        isFeaturedCard,
+        theme
+      );
+    }
+
+    const tx = padX + innerPad + (showPhoto ? thumbSizeW + 26 : 0);
+    const rightColW = 280;
+    const txMaxW = innerW - innerPad * 2 - (showPhoto ? thumbSizeW + 26 : 0) - rightColW - 18;
+    const midY = top + cardH / 2;
+
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+    if (isFeaturedCard) {
+      const badge = (item.tag?.trim() || data.featuredSectionTitle?.trim() || 'Destaque').toUpperCase();
+      ctx.font = `800 16px ${DISPLAY_FONT}`;
+      const bw = ctx.measureText(badge).width + 20;
+      drawRoundRect(ctx, tx, top + 34, bw, 28, 8);
+      ctx.fillStyle = theme.accentSoft;
+      ctx.fill();
+      ctx.fillStyle = theme.accentSoftText;
+      ctx.fillText(badge, tx + 10, top + 54);
+    }
+
+    const modelLabel = `${formatDeviceModelName(item.model)} ${formatStorageCompact(item.storageGb || 128)}`;
+    const mSize = fitFontSize(ctx, modelLabel, 800, DISPLAY_FONT, 34, 24, txMaxW);
+    ctx.font = `800 ${mSize}px ${DISPLAY_FONT}`;
+    ctx.fillStyle = ink;
+    const modelY = isFeaturedCard ? top + 108 : midY - 6;
+    ctx.fillText(modelLabel, tx, modelY, txMaxW);
+
+    const colorLines = layoutColorTokens(
+      ctx,
+      splitColorNames(item.colors || ''),
+      txMaxW,
+      21,
+      data.showColorDots
+    );
+    if (colorLines.length > 0) {
+      drawColorTokenLines(
+        ctx,
+        colorLines.slice(0, 2),
+        tx,
+        modelY + 34,
+        28,
+        21,
+        muted,
+        '#CBD5E1'
+      );
+    }
+
+    // Price right side
+    const rx = padX + innerW - innerPad - 8;
+    ctx.textAlign = 'right';
+    const priceStr = formatQuoteBRL(item.price);
+    const pSize = fitFontSize(ctx, priceStr, 800, DISPLAY_FONT, 46, 30, rightColW);
+    ctx.font = `800 ${pSize}px ${DISPLAY_FONT}`;
+    ctx.fillStyle = theme.accent;
+    ctx.fillText(priceStr, rx, midY + (showInst ? -6 : 6));
+
+    if (showInst) {
+      const inst = calculateInstallment(
+        item.price,
+        data.installmentCount,
+        rates,
+        data.applyCardFee,
+        common.cardFeeCalculationMode
+      );
+      ctx.font = `500 19px ${BODY_FONT}`;
+      ctx.fillStyle = muted;
+      ctx.fillText(data.priceLabel || 'à vista', rx, midY + 24);
+      ctx.font = `800 25px ${DISPLAY_FONT}`;
+      ctx.fillStyle = ink;
+      ctx.fillText(`${inst.count}× ${formatQuoteBRL(inst.installmentValue, true)}`, rx, midY + 58);
+    } else {
+      ctx.font = `500 20px ${BODY_FONT}`;
+      ctx.fillStyle = muted;
+      ctx.fillText(data.priceLabel || 'à vista', rx, midY + 36);
+    }
+  };
+
+  if (validItems.length === 0) {
+    ctx.textAlign = 'center';
+    ctx.font = `600 28px ${DISPLAY_FONT}`;
+    ctx.fillStyle = muted;
+    ctx.fillText('Adicione aparelhos para montar a vitrine', W / 2, cursorY + 120);
+  } else {
+    if (featuredItems.length > 0) {
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'alphabetic';
+      ctx.font = `800 22px ${DISPLAY_FONT}`;
+      ctx.fillStyle = theme.accentSoftText;
+      ctx.fillText((data.featuredSectionTitle?.trim() || 'Lançamentos').toUpperCase(), padX + 4, cursorY + 30);
+      cursorY += featHeaderH;
+
+      featuredItems.forEach((item, idx) => {
+        drawWideCard(item, cursorY, featBannerH, true);
+        cursorY += featBannerH + (idx < featuredItems.length - 1 ? featGap : 30);
+      });
+    }
+
+    for (let i = 0; i < pairedItems.length; i += 2) {
+      const pair = [pairedItems[i], pairedItems[i + 1]];
+      pair.forEach((item, colIdx) => {
+        const cx = padX + colIdx * (colW + gap);
+        ctx.save();
+        ctx.shadowColor = 'rgba(15, 23, 42, 0.055)';
+        ctx.shadowBlur = 18;
+        ctx.shadowOffsetY = 6;
+        drawRoundRect(ctx, cx, cursorY, colW, pairCardH, 26);
+        ctx.fillStyle = cardBg;
+        ctx.fill();
+        ctx.lineWidth = 1.5;
+        ctx.strokeStyle = 'rgba(15, 23, 42, 0.06)';
+        ctx.stroke();
+        ctx.restore();
+
+        const cPad = 24;
+        const innerCardW = colW - cPad * 2;
+        let iy = cursorY + cPad;
+
+        if (showPhoto) {
+          const thumbH = 172;
+          drawCatalogDeviceThumbnail(
+            ctx,
+            photoMap.get(item.id) || null,
+            cx + cPad,
+            iy,
+            innerCardW,
+            thumbH,
+            false,
+            theme
+          );
+          iy += thumbH + 22;
+        } else {
+          // Clean subtle accent bar at top of card when photos are hidden
+          drawRoundRect(ctx, cx + cPad, iy, 48, 6, 3);
+          ctx.fillStyle = theme.accent;
+          ctx.fill();
+          iy += 30;
+        }
+
+        const modelLabel = `${formatDeviceModelName(item.model)} ${formatStorageCompact(item.storageGb || 128)}`;
+        const mSize = fitFontSize(ctx, modelLabel, 800, DISPLAY_FONT, 28, 21, innerCardW);
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'alphabetic';
+        ctx.font = `800 ${mSize}px ${DISPLAY_FONT}`;
+        ctx.fillStyle = ink;
+        ctx.fillText(modelLabel, cx + cPad, iy + 18, innerCardW);
+
+        const colorLines = layoutColorTokens(
+          ctx,
+          splitColorNames(item.colors || ''),
+          innerCardW,
+          19,
+          data.showColorDots
+        );
+        if (colorLines.length > 0) {
+          drawColorTokenLines(
+            ctx,
+            colorLines.slice(0, 2),
+            cx + cPad,
+            iy + 48,
+            25,
+            19,
+            muted,
+            '#CBD5E1'
+          );
+        }
+
+        // Hairline divider near card footer
+        const divY = cursorY + pairCardH - (showInst ? 104 : 76);
+        ctx.beginPath();
+        ctx.lineWidth = 1.5;
+        ctx.strokeStyle = 'rgba(15, 23, 42, 0.07)';
+        ctx.moveTo(cx + cPad, divY);
+        ctx.lineTo(cx + colW - cPad, divY);
+        ctx.stroke();
+
+        const priceStr = formatQuoteBRL(item.price);
+        const labelStr = data.priceLabel || 'à vista';
+        ctx.font = `500 18px ${BODY_FONT}`;
+        const labelW = ctx.measureText(labelStr).width;
+        const pSize = fitFontSize(ctx, priceStr, 800, DISPLAY_FONT, 38, 26, innerCardW - labelW - 10);
+
+        const priceY = divY + 46;
+        ctx.textAlign = 'left';
+        ctx.font = `800 ${pSize}px ${DISPLAY_FONT}`;
+        ctx.fillStyle = theme.accent;
+        ctx.fillText(priceStr, cx + cPad, priceY);
+        const actualPriceW = ctx.measureText(priceStr).width;
+
+        ctx.font = `500 18px ${BODY_FONT}`;
+        ctx.fillStyle = muted;
+        ctx.fillText(labelStr, cx + cPad + actualPriceW + 8, priceY - 3);
+
+        if (showInst) {
+          const inst = calculateInstallment(
+            item.price,
+            data.installmentCount,
+            rates,
+            data.applyCardFee,
+            common.cardFeeCalculationMode
+          );
+          ctx.font = `700 21px ${DISPLAY_FONT}`;
+          ctx.fillStyle = ink;
+          ctx.fillText(`${inst.count}× ${formatQuoteBRL(inst.installmentValue, true)}`, cx + cPad, divY + 80);
+        }
+      });
+      cursorY += pairCardH + (i + 2 < pairedItems.length || oddTailItem ? gap : 0);
+    }
+
+    if (oddTailItem) {
+      drawWideCard(oddTailItem, cursorY, tailCardH, false);
+    }
+  }
+
+  const validityText =
+    common.validityLabelOverride !== undefined
+      ? common.validityLabelOverride
+      : formatValidityDeadline(common.validityHours);
+  drawFooterBanner(ctx, padX, H - padX - footerH, innerW, footerH, common.footerCta, validityText, theme);
+}
+
+/**
+ * Template 4: COMPACTO (Lista Rápida)
+ * High-density zebra-striped price table built for large stocks (10–25+ devices).
+ */
+async function renderCatalogCompactCanvas(
+  canvas: HTMLCanvasElement,
+  common: QuoteCommonConfig,
+  data: QuoteCatalogData
+): Promise<void> {
+  const theme = QUOTE_THEMES[common.themeId];
+  const W = 1080;
+  const pageBg = '#ECEFF4';
+  const ink = '#0F172A';
+  const muted = '#64748B';
+
+  const validItems = data.items.filter((i) => i.model.trim() && i.price > 0);
+  const regularItems = validItems.filter((i) => !i.featured);
+  const featuredItems = validItems.filter((i) => i.featured);
+  const showPhoto = data.showDevicePhotos;
+  const showInst = data.installmentCount > 0;
+  const isSeminovo = data.catalogCondition === 'seminovo';
+
+  const padX = 36;
+  const tableW = W - padX * 2;
+  const headerH = 190;
+  const colBarH = 54;
+  const rowH = showPhoto ? 82 : 70;
+  const featBarH = featuredItems.length > 0 ? 44 : 0;
+  const footerH = 88;
+  const bottomPad = 36;
+
+  const contentH =
+    validItems.length === 0
+      ? 200
+      : colBarH + regularItems.length * rowH + featBarH + featuredItems.length * rowH;
+
+  const H = padX + headerH + 18 + contentH + 20 + footerH + bottomPad;
+
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+
+  const { logoImg, photoMap } = await loadCatalogAssets(validItems, showPhoto);
+
+  ctx.fillStyle = pageBg;
+  ctx.fillRect(0, 0, W, H);
+
+  // Compact horizontal gradient header bar
+  ctx.save();
+  drawRoundRect(ctx, padX, padX, tableW, headerH, 24);
+  const hGrad = ctx.createLinearGradient(padX, padX, padX + tableW, padX + headerH);
+  hGrad.addColorStop(0, theme.bgTop);
+  hGrad.addColorStop(1, theme.bgBottom);
+  ctx.fillStyle = hGrad;
+  ctx.fill();
+  ctx.restore();
+
+  drawCircularLogo(ctx, logoImg, padX + 68, padX + headerH / 2, 42, common.storeName, theme.accent);
+
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+  const leftTextX = padX + 128;
+  ctx.font = `700 22px ${DISPLAY_FONT}`;
+  ctx.fillStyle = theme.headerMuted;
+  ctx.fillText(
+    `${formatTitleName(common.storeName || 'Lucca Cell')}${common.storeSubtitle?.trim() ? ` · ${common.storeSubtitle.trim()}` : ''}`,
+    leftTextX,
+    padX + 66,
+    tableW - 160
+  );
+
+  const headline = (
+    data.customHeadline?.trim() || (isSeminovo ? 'Lista de Seminovos' : 'Lista de Lacrados')
+  ).replace(/\n+/g, ' ');
+  const hSize = fitFontSize(ctx, headline, 800, DISPLAY_FONT, 44, 28, tableW - 160);
+  ctx.font = `800 ${hSize}px ${DISPLAY_FONT}`;
+  ctx.fillStyle = theme.headerText;
+  ctx.fillText(headline, leftTextX, padX + 120, tableW - 160);
+
+  if (data.warrantyNote?.trim()) {
+    ctx.font = `500 19px ${BODY_FONT}`;
+    ctx.fillStyle = theme.headerMuted;
+    ctx.fillText(data.warrantyNote.trim(), leftTextX, padX + 154, tableW - 160);
+  }
+
+  // Table Container
+  const tableY = padX + headerH + 18;
+  ctx.save();
+  drawRoundRect(ctx, padX, tableY, tableW, contentH, 22);
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fill();
+  ctx.clip();
+
+  const rates = getCardBrandRates(common.installmentRates, data.cardBrand);
+
+  // Column x coordinates
+  const cLeft = padX + 26;
+  const cRight = padX + tableW - 26;
+  const cashRightX = showInst ? cRight - 178 : cRight;
+  const modelColMaxW = showInst ? 340 : 400;
+  const detailsLeftX = cLeft + modelColMaxW + 14;
+  const detailsMaxW = Math.max(120, cashRightX - 150 - detailsLeftX);
+
+  if (validItems.length === 0) {
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = `600 26px ${DISPLAY_FONT}`;
+    ctx.fillStyle = muted;
+    ctx.fillText('Adicione aparelhos para montar a lista', W / 2, tableY + contentH / 2);
+  } else {
+    // Header Strip
+    ctx.fillStyle = theme.footerBg;
+    ctx.fillRect(padX, tableY, tableW, colBarH);
+
+    ctx.textBaseline = 'middle';
+    ctx.font = `700 16px ${DISPLAY_FONT}`;
+    ctx.fillStyle = '#FFFFFF';
+    ctx.textAlign = 'left';
+    ctx.fillText('MODELO', cLeft, tableY + colBarH / 2);
+    ctx.fillText(isSeminovo ? 'COR / BATERIA' : 'CORES', detailsLeftX, tableY + colBarH / 2);
+    ctx.textAlign = 'right';
+    ctx.fillText((data.priceLabel || 'À VISTA').toUpperCase(), cashRightX, tableY + colBarH / 2);
+    if (showInst) {
+      ctx.fillText(`${data.installmentCount}× CARTÃO`, cRight, tableY + colBarH / 2);
+    }
+
+    let cy = tableY + colBarH;
+
+    const drawCompactRow = (item: QuoteCatalogItem, idx: number, isFeat: boolean) => {
+      if (isFeat) {
+        ctx.fillStyle = theme.accentSoft;
+      } else {
+        ctx.fillStyle = idx % 2 === 0 ? '#FFFFFF' : '#F8FAFC';
+      }
+      ctx.fillRect(padX, cy, tableW, rowH);
+
+      const midY = cy + rowH / 2;
+      let tx = cLeft;
+      let availModelW = modelColMaxW;
+      if (showPhoto) {
+        const tw = 44;
+        const th = 52;
+        drawCatalogDeviceThumbnail(ctx, photoMap.get(item.id) || null, tx, midY - th / 2, tw, th, isFeat, theme);
+        tx += tw + 14;
+        availModelW -= tw + 14;
+      }
+
+      const modelLabel = `${formatDeviceModelName(item.model)} ${formatStorageCompact(item.storageGb || 128)}`;
+      const mSize = fitFontSize(ctx, modelLabel, 700, DISPLAY_FONT, 24, 18, availModelW);
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.font = `700 ${mSize}px ${DISPLAY_FONT}`;
+      ctx.fillStyle = ink;
+      ctx.fillText(modelLabel, tx, midY + 1, availModelW);
+
+      // Single-line compact colors / battery details
+      const tokens = splitColorNames(item.colors || '');
+      if (tokens.length > 0) {
+        const lines = layoutColorTokens(ctx, tokens, detailsMaxW, 18, data.showColorDots);
+        drawColorTokenLines(
+          ctx,
+          [lines[0]],
+          detailsLeftX,
+          midY + 6,
+          20,
+          18,
+          isFeat ? theme.accentSoftText : muted,
+          '#CBD5E1'
+        );
+      }
+
+      // Cash price
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'middle';
+      const priceStr = formatQuoteBRL(item.price);
+      const pSize = fitFontSize(ctx, priceStr, 800, DISPLAY_FONT, 25, 19, 148);
+      ctx.font = `800 ${pSize}px ${DISPLAY_FONT}`;
+      ctx.fillStyle = isFeat ? theme.accentSoftText : theme.accent;
+      ctx.fillText(priceStr, cashRightX, midY + 1);
+
+      // Installment price
+      if (showInst) {
+        const inst = calculateInstallment(
+          item.price,
+          data.installmentCount,
+          rates,
+          data.applyCardFee,
+          common.cardFeeCalculationMode
+        );
+        const instStr = formatQuoteBRL(inst.installmentValue, true);
+        const iSize = fitFontSize(ctx, instStr, 700, DISPLAY_FONT, 22, 17, 160);
+        ctx.font = `700 ${iSize}px ${DISPLAY_FONT}`;
+        ctx.fillStyle = ink;
+        ctx.fillText(instStr, cRight, midY + 1);
+      }
+
+      // Hairline bottom divider
+      ctx.beginPath();
+      ctx.lineWidth = 1;
+      ctx.strokeStyle = 'rgba(15, 23, 42, 0.08)';
+      ctx.moveTo(padX, cy + rowH);
+      ctx.lineTo(padX + tableW, cy + rowH);
+      ctx.stroke();
+
+      cy += rowH;
+    };
+
+    regularItems.forEach((item, idx) => drawCompactRow(item, idx, false));
+
+    if (featuredItems.length > 0) {
+      ctx.fillStyle = theme.accent;
+      ctx.fillRect(padX, cy, tableW, featBarH);
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.font = `800 16px ${DISPLAY_FONT}`;
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillText((data.featuredSectionTitle?.trim() || 'Lançamentos').toUpperCase(), cLeft, cy + featBarH / 2);
+      cy += featBarH;
+      featuredItems.forEach((item, idx) => drawCompactRow(item, idx, true));
+    }
+  }
+
+  ctx.restore();
+
+  const validityText =
+    common.validityLabelOverride !== undefined
+      ? common.validityLabelOverride
+      : formatValidityDeadline(common.validityHours);
+  drawFooterBanner(ctx, padX, H - bottomPad - footerH, tableW, footerH, common.footerCta, validityText, theme);
+}
+
+/**
+ * Template 5: DARK PREMIUM (Showroom OLED)
+ * Deep dark obsidian canvas with ambient theme glow, glass-like row cards, luminous prices.
+ */
+async function renderCatalogDarkPremiumCanvas(
+  canvas: HTMLCanvasElement,
+  common: QuoteCommonConfig,
+  data: QuoteCatalogData
+): Promise<void> {
+  const theme = QUOTE_THEMES[common.themeId];
+  const W = 1080;
+  const bgTop = '#08090D';
+  const bgBottom = '#11131A';
+  const rowBg = 'rgba(255, 255, 255, 0.045)';
+  const rowBorder = 'rgba(255, 255, 255, 0.10)';
+  const textMain = '#FAFAFA';
+  const textMuted = '#A1A1AA';
+
+  const validItems = data.items.filter((i) => i.model.trim() && i.price > 0);
+  const regularItems = validItems.filter((i) => !i.featured);
+  const featuredItems = validItems.filter((i) => i.featured);
+  const compact = validItems.length >= 9;
+  const showPhoto = data.showDevicePhotos;
+  const showInst = data.installmentCount > 0;
+  const isSeminovo = data.catalogCondition === 'seminovo';
+
+  const padX = 52;
+  const innerW = W - padX * 2;
+  const rowGap = compact ? 12 : 16;
+
+  const hasWarranty = Boolean(data.warrantyNote?.trim());
+  const topHeaderH = hasWarranty ? 368 : 326;
+
+  const measureCtx = document.createElement('canvas').getContext('2d');
+  const thumbW = showPhoto ? (compact ? 74 : 86) : 0;
+  const thumbGap = showPhoto ? 22 : 0;
+  const rightColW = showInst ? 320 : 250;
+  const leftColW = Math.max(200, innerW - 52 - thumbW - thumbGap - rightColW - 16);
+
+  const getRowH = (item: QuoteCatalogItem): number => {
+    const base = showPhoto ? (compact ? 116 : 132) : compact ? 104 : 118;
+    if (!measureCtx) return base;
+    const lines = layoutColorTokens(
+      measureCtx,
+      splitColorNames(item.colors || ''),
+      leftColW,
+      compact ? 20 : 22,
+      data.showColorDots
+    );
+    if (lines.length >= 3) return base + 36;
+    if (lines.length === 2) return base + 18;
+    return base;
+  };
+
+  const regHeights = regularItems.map(getRowH);
+  const featHeights = featuredItems.map(getRowH);
+  const regBlockH =
+    regHeights.reduce((a, b) => a + b, 0) + Math.max(0, regularItems.length - 1) * rowGap;
+  const featHeaderH = featuredItems.length > 0 ? 54 : 0;
+  const featBlockH =
+    featHeights.reduce((a, b) => a + b, 0) + Math.max(0, featuredItems.length - 1) * rowGap;
+  const sectionGap = regularItems.length > 0 && featuredItems.length > 0 ? 34 : 0;
+
+  const footerH = 108;
+  const bottomPad = 56;
+  const H =
+    topHeaderH +
+    (validItems.length === 0 ? 220 : regBlockH + sectionGap + featHeaderH + featBlockH) +
+    40 +
+    footerH +
+    bottomPad;
+
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+
+  const { logoImg, photoMap } = await loadCatalogAssets(validItems, showPhoto);
+
+  // Obsidian gradient background
+  const bgGrad = ctx.createLinearGradient(0, 0, 0, H);
+  bgGrad.addColorStop(0, bgTop);
+  bgGrad.addColorStop(1, bgBottom);
+  ctx.fillStyle = bgGrad;
+  ctx.fillRect(0, 0, W, H);
+
+  // Ambient theme glow top right
+  const glow = ctx.createRadialGradient(W * 0.82, 160, 40, W * 0.82, 160, 620);
+  glow.addColorStop(0, theme.darkGlow);
+  glow.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 0, W, H);
+
+  // Subtle top accent hairline
+  ctx.fillStyle = theme.darkAccent;
+  ctx.fillRect(0, 0, W, 6);
+
+  // Header brand lockup
+  drawCircularLogo(ctx, logoImg, padX + 46, 108, 46, common.storeName, theme.accent);
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+  ctx.font = `800 32px ${DISPLAY_FONT}`;
+  ctx.fillStyle = textMain;
+  ctx.fillText(formatTitleName(common.storeName || 'Lucca Cell'), padX + 114, 102, innerW - 140);
+  if (common.storeSubtitle?.trim()) {
+    ctx.font = `400 22px ${BODY_FONT}`;
+    ctx.fillStyle = textMuted;
+    ctx.fillText(common.storeSubtitle.trim(), padX + 114, 134, innerW - 140);
+  }
+
+  // Headline + luminous accent bar
+  const headline = (
+    data.customHeadline?.trim() || (isSeminovo ? 'Tabela de Seminovos' : 'Tabela de Lacrados')
+  ).replace(/\n+/g, ' ');
+  const hSize = fitFontSize(ctx, headline, 800, DISPLAY_FONT, 62, 36, innerW);
+  ctx.font = `800 ${hSize}px ${DISPLAY_FONT}`;
+  ctx.fillStyle = textMain;
+  ctx.fillText(headline, padX, 248, innerW);
+
+  drawRoundRect(ctx, padX, 268, 72, 5, 2.5);
+  ctx.fillStyle = theme.darkAccent;
+  ctx.fill();
+
+  if (hasWarranty) {
+    ctx.font = `500 24px ${BODY_FONT}`;
+    ctx.fillStyle = textMuted;
+    ctx.fillText(data.warrantyNote!.trim(), padX, 316, innerW);
+  }
+
+  let cursorY = topHeaderH;
+  const rates = getCardBrandRates(common.installmentRates, data.cardBrand);
+
+  const drawDarkRow = (item: QuoteCatalogItem, rowH: number, isFeat: boolean) => {
+    ctx.save();
+    drawRoundRect(ctx, padX, cursorY, innerW, rowH, 24);
+    ctx.fillStyle = isFeat ? theme.darkSoftBg : rowBg;
+    ctx.fill();
+    ctx.lineWidth = isFeat ? 2 : 1.25;
+    ctx.strokeStyle = isFeat ? theme.darkAccent : rowBorder;
+    if (isFeat) ctx.globalAlpha = 0.72;
+    ctx.stroke();
+    ctx.restore();
+
+    const rxPad = 26;
+    const xL = padX + rxPad;
+    const xR = padX + innerW - rxPad;
+
+    if (showPhoto) {
+      const th = compact ? 86 : 98;
+      drawCatalogDeviceThumbnail(
+        ctx,
+        photoMap.get(item.id) || null,
+        xL,
+        cursorY + (rowH - th) / 2,
+        thumbW,
+        th,
+        isFeat,
+        theme,
+        true
+      );
+    }
+
+    const tx = xL + thumbW + thumbGap;
+    const modelLabel = `${formatDeviceModelName(item.model)} ${formatStorageCompact(item.storageGb || 128)}`;
+    const cFontSize = compact ? 20 : 22;
+    const colorLines = layoutColorTokens(
+      ctx,
+      splitColorNames(item.colors || ''),
+      leftColW,
+      cFontSize,
+      data.showColorDots
+    );
+
+    const tSize = fitFontSize(ctx, modelLabel, 800, DISPLAY_FONT, compact ? 28 : 32, 22, leftColW);
+    const cBlockH = colorLines.length > 0 ? 10 + colorLines.length * (compact ? 26 : 29) : 0;
+    const blockH = tSize + cBlockH;
+    const titleY = cursorY + (rowH - blockH) / 2 + tSize * 0.84;
+
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+    ctx.font = `800 ${tSize}px ${DISPLAY_FONT}`;
+    ctx.fillStyle = textMain;
+    ctx.fillText(modelLabel, tx, titleY, leftColW);
+
+    if (colorLines.length > 0) {
+      drawColorTokenLines(
+        ctx,
+        colorLines,
+        tx,
+        titleY + (compact ? 29 : 32),
+        compact ? 26 : 29,
+        cFontSize,
+        textMuted,
+        'rgba(255,255,255,0.28)',
+        true
+      );
+    }
+
+    // Right price & installment
+    const priceStr = formatQuoteBRL(item.price);
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'alphabetic';
+    if (showInst) {
+      const inst = calculateInstallment(
+        item.price,
+        data.installmentCount,
+        rates,
+        data.applyCardFee,
+        common.cardFeeCalculationMode
+      );
+      const labelStr = data.priceLabel || 'à vista';
+      const labelFontSize = compact ? 17 : 19;
+      ctx.font = `500 ${labelFontSize}px ${BODY_FONT}`;
+      const lw = ctx.measureText(labelStr).width;
+      const pSize = fitFontSize(
+        ctx,
+        priceStr,
+        800,
+        DISPLAY_FONT,
+        compact ? 36 : 40,
+        24,
+        Math.max(120, rightColW - lw - 10)
+      );
+      const py = cursorY + rowH * 0.44 + 2;
+      // Restore label font because fitFontSize mutates ctx.font while measuring priceStr
+      ctx.font = `500 ${labelFontSize}px ${BODY_FONT}`;
+      ctx.fillStyle = textMuted;
+      ctx.fillText(labelStr, xR, py - 2);
+      ctx.font = `800 ${pSize}px ${DISPLAY_FONT}`;
+      ctx.fillStyle = theme.darkAccent;
+      ctx.fillText(priceStr, xR - lw - 10, py);
+
+      const instStr = `${inst.count}× ${formatQuoteBRL(inst.installmentValue, true)}`;
+      const iSize = fitFontSize(ctx, instStr, 700, DISPLAY_FONT, compact ? 23 : 26, 18, rightColW);
+      ctx.font = `700 ${iSize}px ${DISPLAY_FONT}`;
+      ctx.fillStyle = '#E4E4E7';
+      ctx.fillText(instStr, xR, cursorY + rowH * 0.77);
+    } else {
+      const pSize = fitFontSize(ctx, priceStr, 800, DISPLAY_FONT, compact ? 40 : 44, 26, rightColW);
+      ctx.font = `800 ${pSize}px ${DISPLAY_FONT}`;
+      ctx.fillStyle = theme.darkAccent;
+      ctx.fillText(priceStr, xR, cursorY + rowH / 2 + 4);
+      ctx.font = `500 19px ${BODY_FONT}`;
+      ctx.fillStyle = textMuted;
+      ctx.fillText(data.priceLabel || 'à vista', xR, cursorY + rowH / 2 + 34);
+    }
+
+    cursorY += rowH;
+  };
+
+  if (validItems.length === 0) {
+    ctx.textAlign = 'center';
+    ctx.font = `600 28px ${DISPLAY_FONT}`;
+    ctx.fillStyle = textMuted;
+    ctx.fillText('Adicione aparelhos para montar a tabela', W / 2, cursorY + 110);
+  } else {
+    regularItems.forEach((item, idx) => {
+      drawDarkRow(item, regHeights[idx], false);
+      if (idx < regularItems.length - 1) cursorY += rowGap;
+    });
+
+    if (featuredItems.length > 0) {
+      cursorY += sectionGap;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'alphabetic';
+      ctx.font = `800 20px ${DISPLAY_FONT}`;
+      ctx.fillStyle = theme.darkAccent;
+      ctx.fillText((data.featuredSectionTitle?.trim() || 'Lançamentos').toUpperCase(), padX + 4, cursorY + 32);
+      cursorY += featHeaderH;
+
+      featuredItems.forEach((item, idx) => {
+        drawDarkRow(item, featHeights[idx], true);
+        if (idx < featuredItems.length - 1) cursorY += rowGap;
+      });
+    }
+  }
+
+  // Dark glass footer bar
+  const footerY = H - bottomPad - footerH;
+  const validityText =
+    common.validityLabelOverride !== undefined
+      ? common.validityLabelOverride
+      : formatValidityDeadline(common.validityHours);
+  ctx.save();
+  drawRoundRect(ctx, padX, footerY, innerW, footerH, 24);
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.06)';
+  ctx.fill();
+  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+  ctx.stroke();
+  ctx.restore();
+
+  ctx.textBaseline = 'middle';
+  const fPad = 34;
+  if (validityText) {
+    ctx.textAlign = 'right';
+    ctx.font = `500 20px ${BODY_FONT}`;
+    ctx.fillStyle = textMuted;
+    ctx.fillText('Válido até', padX + innerW - fPad, footerY + footerH / 2 - 15);
+    ctx.font = `700 24px ${DISPLAY_FONT}`;
+    ctx.fillStyle = theme.darkAccent;
+    ctx.fillText(validityText, padX + innerW - fPad, footerY + footerH / 2 + 17);
+
+    const ctaMaxW = innerW - fPad * 2 - 220;
+    ctx.textAlign = 'left';
+    const ctaText = common.footerCta.trim() || 'Qualquer dúvida, me chama!';
+    const ctaSize = fitFontSize(ctx, ctaText, 700, DISPLAY_FONT, 29, 21, ctaMaxW);
+    ctx.font = `700 ${ctaSize}px ${DISPLAY_FONT}`;
+    ctx.fillStyle = textMain;
+    ctx.fillText(ctaText, padX + fPad, footerY + footerH / 2 + 1, ctaMaxW);
+  } else {
+    ctx.textAlign = 'center';
+    const ctaText = common.footerCta.trim() || 'Qualquer dúvida, me chama!';
+    const ctaSize = fitFontSize(ctx, ctaText, 700, DISPLAY_FONT, 30, 22, innerW - fPad * 2);
+    ctx.font = `700 ${ctaSize}px ${DISPLAY_FONT}`;
+    ctx.fillStyle = textMain;
+    ctx.fillText(ctaText, padX + innerW / 2, footerY + footerH / 2 + 1, innerW - fPad * 2);
+  }
+}
+
+export async function renderCatalogQuoteCanvas(
+  canvas: HTMLCanvasElement,
+  common: QuoteCommonConfig,
+  data: QuoteCatalogData
+): Promise<void> {
+  const tpl: CatalogTemplateId = data.templateId || 'ticket';
+  switch (tpl) {
+    case 'editorial':
+      return renderCatalogEditorialCanvas(canvas, common, data);
+    case 'grid':
+      return renderCatalogGridCanvas(canvas, common, data);
+    case 'compact':
+      return renderCatalogCompactCanvas(canvas, common, data);
+    case 'dark_premium':
+      return renderCatalogDarkPremiumCanvas(canvas, common, data);
+    case 'ticket':
+    default:
+      return renderCatalogTicketCanvas(canvas, common, data);
+  }
+}
+
 export async function canvasToPngBlob(canvas: HTMLCanvasElement): Promise<Blob> {
   return new Promise((resolve, reject) => {
     try {
@@ -1925,7 +3367,8 @@ export function buildQuoteFilename(
   mode: QuoteMode,
   customerName: string,
   model?: string,
-  catalogCondition?: 'lacrado' | 'seminovo'
+  catalogCondition?: 'lacrado' | 'seminovo',
+  catalogTemplate?: CatalogTemplateId
 ): string {
   const slugify = (s: string) =>
     s
@@ -1941,7 +3384,8 @@ export function buildQuoteFilename(
     const dd = String(today.getDate()).padStart(2, '0');
     const mm = String(today.getMonth() + 1).padStart(2, '0');
     const slug = catalogCondition === 'seminovo' ? 'seminovos' : 'lacrados';
-    return `tabela-${slug}-${dd}-${mm}.png`;
+    const tplSuffix = catalogTemplate && catalogTemplate !== 'ticket' ? `-${catalogTemplate.replace('_', '-')}` : '';
+    return `tabela-${slug}${tplSuffix}-${dd}-${mm}.png`;
   }
 
   const parts = ['orcamento'];

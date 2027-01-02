@@ -210,5 +210,28 @@ button:not(:disabled):active {
     page-break-after: auto !important;
     break-after: auto !important;
   }
+
+  #screw-map-print-root {
+    background: #ffffff !important;
+    color: #000000 !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  #screw-map-print-root * {
+    box-shadow: none !important;
+  }
+
+  #gabarito-print-root {
+    background: #ffffff !important;
+    color: #000000 !important;
+    padding: 8px !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  #gabarito-print-root * {
+    box-shadow: none !important;
+  }
 }
 

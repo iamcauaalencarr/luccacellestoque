@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Eye, EyeOff, Lock, LogIn, ShieldCheck, User } from 'lucide-react';
+import { Eye, EyeOff, Lock, LogIn, RefreshCw, ShieldCheck, User, WifiOff } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { BrandLogo } from './BrandLogo';
 
@@ -72,8 +72,15 @@ function GoogleIcon({ className }: { className?: string }) {
 }
 
 export function LoginView() {
-  const { signInWithCredentials, signInWithGoogle, accessDeniedReason, signOut, firebaseUser } =
-    useAuth();
+  const {
+    signInWithCredentials,
+    signInWithGoogle,
+    accessDeniedReason,
+    connectionError,
+    retryConnection,
+    signOut,
+    firebaseUser,
+  } = useAuth();
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -188,6 +195,39 @@ export function LoginView() {
       setGoogleLoading(false);
     }
   };
+
+  if (firebaseUser && connectionError) {
+    return (
+      <div className="min-h-dvh bg-[#09090B] text-white flex items-center justify-center p-4 pt-safe pb-safe">
+        <div className="w-full max-w-md bg-[#121216] border border-[#26262E] rounded-3xl p-6 sm:p-8 space-y-5">
+          <div className="w-12 h-12 rounded-2xl bg-amber-500/15 text-amber-400 flex items-center justify-center">
+            <WifiOff className="w-6 h-6" />
+          </div>
+          <div className="space-y-2">
+            <h1 className="text-xl font-bold text-white">Sem conexão com o servidor</h1>
+            <p className="text-sm text-zinc-400 leading-relaxed">{connectionError}</p>
+          </div>
+          <div className="space-y-2.5">
+            <button
+              type="button"
+              onClick={retryConnection}
+              className="w-full min-h-[48px] px-5 py-3 rounded-xl bg-[#D4AF37] hover:bg-[#E5C158] text-black font-semibold text-sm flex items-center justify-center gap-2 transition-colors"
+            >
+              <RefreshCw className="w-4 h-4" />
+              Tentar novamente
+            </button>
+            <button
+              type="button"
+              onClick={() => signOut()}
+              className="w-full min-h-[44px] px-5 py-2.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] text-zinc-300 font-medium text-sm transition-colors"
+            >
+              Sair da conta
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   if (firebaseUser && accessDeniedReason) {
     return (

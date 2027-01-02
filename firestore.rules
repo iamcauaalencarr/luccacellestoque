@@ -134,7 +134,7 @@ service cloud.firestore {
 
     function isValidDevice(data) {
       return data.keys().hasAll(['model', 'storageGb', 'batteryHealth', 'color', 'condition', 'price', 'status', 'createdBy', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['model', 'storageGb', 'batteryHealth', 'color', 'colorVariants', 'condition', 'price', 'status', 'imei', 'notes', 'tradeInFromSaleId', 'reservedFromDeviceId', 'lastReservedSplitId', 'reservation', 'createdBy', 'createdAt', 'updatedAt', 'soldBy', 'soldByName', 'soldAt', 'saleId'])
+        && data.keys().hasOnly(['model', 'storageGb', 'batteryHealth', 'color', 'colorVariants', 'condition', 'price', 'status', 'imei', 'notes', 'tradeInFromSaleId', 'reservedFromDeviceId', 'lastReservedSplitId', 'reservation', 'hasRealPhotos', 'createdBy', 'createdAt', 'updatedAt', 'soldBy', 'soldByName', 'soldAt', 'saleId'])
         && data.model is string && data.model.size() >= 2 && data.model.size() <= 80
         && data.storageGb is int && data.storageGb >= 16 && data.storageGb <= 4096
         && data.batteryHealth is int && data.batteryHealth >= 1 && data.batteryHealth <= 100
@@ -153,6 +153,7 @@ service cloud.firestore {
           (data.status != 'reservado' && !('reservation' in data))
           || (data.status == 'reservado' && 'reservation' in data && isValidReservation(data.reservation))
         )
+        && (!('hasRealPhotos' in data) || data.hasRealPhotos is bool)
         && isValidId(data.createdBy)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp
@@ -488,6 +489,24 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidDevicePhoto(data) {
+      return data.keys().hasAll(['dataUrl', 'sortOrder', 'takenBy', 'takenByName', 'createdAt'])
+        && data.keys().hasOnly(['dataUrl', 'sortOrder', 'takenBy', 'takenByName', 'createdAt'])
+        && isValidPhotoDataUrl(data.dataUrl)
+        && data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 10
+        && isValidId(data.takenBy)
+        && data.takenByName is string && data.takenByName.size() >= 2 && data.takenByName.size() <= 80
+        && data.createdAt is timestamp;
+    }
+
+    function isValidPublicCatalogPhoto(data) {
+      return data.keys().hasAll(['dataUrl', 'sortOrder', 'createdAt'])
+        && data.keys().hasOnly(['dataUrl', 'sortOrder', 'createdAt'])
+        && isValidPhotoDataUrl(data.dataUrl)
+        && data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 10
+        && data.createdAt is timestamp;
+    }
+
     function isValidAuditLog(data) {
       return data.keys().hasAll(['actorId', 'actorName', 'actorRole', 'action', 'targetId', 'summary', 'createdAt'])
         && data.keys().hasOnly(['actorId', 'actorName', 'actorRole', 'action', 'targetId', 'summary', 'createdAt'])
@@ -549,6 +568,8 @@ service cloud.firestore {
           'storeDocument',
           'storeAddress',
           'storePixKey',
+          'storeInstagram',
+          'storeHours',
           'defaultCondition',
           'defaultStorageGb',
           'defaultPaymentMethod',
@@ -582,6 +603,8 @@ service cloud.firestore {
         && (!('storeDocument' in data) || (data.storeDocument is string && data.storeDocument.size() <= 30))
         && (!('storeAddress' in data) || (data.storeAddress is string && data.storeAddress.size() <= 120))
         && (!('storePixKey' in data) || (data.storePixKey is string && data.storePixKey.size() <= 100))
+        && (!('storeInstagram' in data) || (data.storeInstagram is string && data.storeInstagram.size() <= 60))
+        && (!('storeHours' in data) || (data.storeHours is string && data.storeHours.size() <= 100))
         && data.defaultCondition in ['lacrado', 'seminovo']
         && data.defaultStorageGb is int && data.defaultStorageGb >= 16 && data.defaultStorageGb <= 4096
         && data.defaultPaymentMethod in ['pix', 'credito', 'debito', 'dinheiro']
@@ -610,6 +633,68 @@ service cloud.firestore {
         && data.updatedBy == request.auth.uid
         && data.updatedAt is timestamp
         && data.updatedAt == request.time;
+    }
+
+    function isValidPublicCatalogItem(data) {
+      return data.keys().hasAll(['deviceId', 'model', 'storageGb', 'batteryHealth', 'color', 'condition', 'price', 'status', 'totalStock', 'updatedAt'])
+        && data.keys().hasOnly(['deviceId', 'model', 'storageGb', 'batteryHealth', 'color', 'colorVariants', 'condition', 'price', 'status', 'totalStock', 'hasRealPhotos', 'updatedAt'])
+        && isValidId(data.deviceId)
+        && data.model is string && data.model.size() >= 2 && data.model.size() <= 80
+        && data.storageGb is int && data.storageGb >= 16 && data.storageGb <= 4096
+        && data.batteryHealth is int && data.batteryHealth >= 1 && data.batteryHealth <= 100
+        && data.color is string && data.color.size() >= 2 && data.color.size() <= 40
+        && (!('colorVariants' in data) || (data.condition == 'lacrado' && isValidColorVariants(data.colorVariants)))
+        && data.condition in ['lacrado', 'seminovo']
+        && (data.condition != 'lacrado' || data.batteryHealth == 100)
+        && (data.price is int || data.price is float) && data.price > 0 && data.price <= 500000
+        && data.status == 'disponivel'
+        && data.totalStock is int && data.totalStock >= 1 && data.totalStock <= 6000
+        && (!('hasRealPhotos' in data) || data.hasRealPhotos is bool)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPublicStoreInfo(data) {
+      return data.keys().hasAll([
+          'storeName',
+          'storeTagline',
+          'storePhone',
+          'warrantyDaysLacrado',
+          'warrantyDaysSeminovo',
+          'passCardFeeToCustomer',
+          'cardFeeCalculationMode',
+          'installmentRates',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'storeName',
+          'storeTagline',
+          'storePhone',
+          'storeAddress',
+          'storeInstagram',
+          'storeHours',
+          'warrantyDaysLacrado',
+          'warrantyDaysSeminovo',
+          'warrantyTerms',
+          'whatsappListFooter',
+          'passCardFeeToCustomer',
+          'cardFeeCalculationMode',
+          'installmentRates',
+          'updatedAt'
+        ])
+        && data.storeName is string && data.storeName.size() >= 2 && data.storeName.size() <= 40
+        && data.storeTagline is string && data.storeTagline.size() <= 80
+        && data.storePhone is string && data.storePhone.size() <= 30
+        && (!('storeAddress' in data) || (data.storeAddress is string && data.storeAddress.size() <= 120))
+        && (!('storeInstagram' in data) || (data.storeInstagram is string && data.storeInstagram.size() <= 60))
+        && (!('storeHours' in data) || (data.storeHours is string && data.storeHours.size() <= 100))
+        && data.warrantyDaysLacrado is int && data.warrantyDaysLacrado >= 0 && data.warrantyDaysLacrado <= 1095
+        && data.warrantyDaysSeminovo is int && data.warrantyDaysSeminovo >= 0 && data.warrantyDaysSeminovo <= 1095
+        && (!('warrantyTerms' in data) || (data.warrantyTerms is string && data.warrantyTerms.size() <= 240))
+        && (!('whatsappListFooter' in data) || (data.whatsappListFooter is string && data.whatsappListFooter.size() <= 200))
+        && data.passCardFeeToCustomer is bool
+        && data.cardFeeCalculationMode in ['infinitepay_repasse', 'simple_markup']
+        && isValidInstallmentRates(data.installmentRates)
+        && data.updatedAt is timestamp;
     }
 
     // 1. Private User Accounts (PII isolated)
@@ -734,7 +819,12 @@ service cloud.firestore {
           (isAdmin()
             && (existing().status == 'disponivel' || existing().status == 'reservado')
             && incoming().status == existing().status
-            && incoming().diff(existing()).affectedKeys().hasOnly(['model', 'storageGb', 'batteryHealth', 'color', 'colorVariants', 'condition', 'price', 'imei', 'notes', 'updatedAt']))
+            && incoming().diff(existing()).affectedKeys().hasOnly(['model', 'storageGb', 'batteryHealth', 'color', 'colorVariants', 'condition', 'price', 'imei', 'notes', 'hasRealPhotos', 'updatedAt']))
+          ||
+          // Action: Active staff updates real photo presence flag on device
+          ((existing().status == 'disponivel' || existing().status == 'reservado')
+            && incoming().status == existing().status
+            && incoming().diff(existing()).affectedKeys().hasOnly(['hasRealPhotos', 'updatedAt']))
           ||
           // Action: Active staff reserves an available device (whole card)
           (existing().status == 'disponivel'
@@ -795,6 +885,31 @@ service cloud.firestore {
             && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'color', 'colorVariants', 'reservation', 'soldBy', 'soldByName', 'soldAt', 'saleId', 'updatedAt']))
         );
       allow delete: if isValidId(deviceId) && isAdmin() && existing().status == 'disponivel';
+
+      // 3a. Real Device Unit Photos (Staff-Only Subcollection)
+      match /photos/{photoId} {
+        allow get: if isValidId(deviceId) && isValidId(photoId) && isActiveStaff();
+        allow list: if isValidId(deviceId) && isActiveStaff();
+        allow create: if isValidId(deviceId)
+          && isValidId(photoId)
+          && isActiveStaff()
+          && isValidDevicePhoto(incoming())
+          && incoming().takenBy == request.auth.uid
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/devices/$(deviceId));
+        allow update: if isValidId(deviceId)
+          && isValidId(photoId)
+          && isActiveStaff()
+          && isValidDevicePhoto(incoming())
+          && incoming().dataUrl == existing().dataUrl
+          && incoming().takenBy == existing().takenBy
+          && incoming().takenByName == existing().takenByName
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['sortOrder']);
+        allow delete: if isValidId(deviceId)
+          && isValidId(photoId)
+          && isActiveStaff();
+      }
     }
 
     // 4. Real-Time Sales Ledger
@@ -956,6 +1071,50 @@ service cloud.firestore {
           && isValidId(photoId)
           && isActiveStaff();
       }
+    }
+
+    // 9. Public Customer Storefront Catalog Mirror (No IMEI, Notes, or Customer PII)
+    match /publicCatalog/{deviceId} {
+      allow get: if isValidId(deviceId)
+        && (isActiveStaff() || (resource != null && resource.data.status == 'disponivel'));
+      allow list: if resource.data.status == 'disponivel';
+      allow create, update: if isValidId(deviceId)
+        && isActiveStaff()
+        && isValidPublicCatalogItem(incoming())
+        && incoming().deviceId == deviceId
+        && incoming().updatedAt == request.time
+        && getAfter(/databases/$(database)/documents/devices/$(deviceId)).data.status == 'disponivel';
+      allow delete: if isValidId(deviceId) && isActiveStaff();
+
+      // 9a. Public Real Device Photos (Readable only while parent catalog item is available)
+      match /photos/{photoId} {
+        allow get: if isValidId(deviceId)
+          && isValidId(photoId)
+          && (isActiveStaff() || exists(/databases/$(database)/documents/publicCatalog/$(deviceId)));
+        allow list: if isValidId(deviceId)
+          && (isActiveStaff() || exists(/databases/$(database)/documents/publicCatalog/$(deviceId)));
+        allow create, update: if isValidId(deviceId)
+          && isValidId(photoId)
+          && isActiveStaff()
+          && isValidPublicCatalogPhoto(incoming())
+          && incoming().createdAt == request.time
+          && existsAfter(/databases/$(database)/documents/publicCatalog/$(deviceId));
+        allow delete: if isValidId(deviceId)
+          && isValidId(photoId)
+          && isActiveStaff();
+      }
+    }
+
+    // 10. Public Store Info Mirror (/publicStore/info — No Document, PIX Key, or Internal Staff Rules)
+    match /publicStore/{docId} {
+      allow get: if isValidId(docId) && docId == 'info';
+      allow list: if false;
+      allow create, update: if isValidId(docId)
+        && docId == 'info'
+        && isAdmin()
+        && isValidPublicStoreInfo(incoming())
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
     }
   }
 }

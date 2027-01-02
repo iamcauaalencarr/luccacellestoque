@@ -13,6 +13,7 @@ import {
   db,
   extractUsername,
   googleProvider,
+  isFirestoreOfflineError,
   logFirestoreError,
   normalizeLoginIdentifier,
   OperationType,
@@ -26,6 +27,8 @@ interface AuthContextValue {
   isGoogleUser: boolean;
   needsGoogleUsernameSetup: boolean;
   accessDeniedReason: 'inactive' | 'unregistered' | null;
+  connectionError: string | null;
+  retryConnection: () => void;
   signInWithCredentials: (usernameOrEmail: string, password: string) => Promise<void>;
   signInWithGoogle: () => Promise<void>;
   signOut: () => Promise<void>;
@@ -40,9 +43,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [accessDeniedReason, setAccessDeniedReason] = useState<'inactive' | 'unregistered' | null>(
     null
   );
+  const [connectionError, setConnectionError] = useState<string | null>(null);
+  const [retryTick, setRetryTick] = useState(0);
 
   useEffect(() => {
     let unsubscribeProfile: (() => void) | null = null;
+    let cancelled = false;
 
     const unsubscribeAuth = onAuthStateChanged(auth, async (user) => {
       if (unsubscribeProfile) {
@@ -50,17 +56,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         unsubscribeProfile = null;
       }
 
+      if (cancelled) return;
       setFirebaseUser(user);
 
       if (!user) {
         setProfile(null);
         setAccessDeniedReason(null);
+        setConnectionError(null);
         setAuthReady(true);
         return;
       }
 
       setAuthReady(false);
       setAccessDeniedReason(null);
+      setConnectionError(null);
 
       const userRef = doc(db, 'users', user.uid);
       const directoryRef = doc(db, 'staffDirectory', user.uid);
@@ -74,7 +83,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           existingSnap = await getDoc(userRef);
         } catch (error) {
           logFirestoreError(error, OperationType.GET, `users/${user.uid}`);
+          if (!cancelled && isFirestoreOfflineError(error)) {
+            setConnectionError(
+              'Não foi possível conectar ao servidor do banco de dados. Verifique sua internet e tente novamente.'
+            );
+          }
         }
+
+        if (cancelled) return;
 
         if (existingSnap && !existingSnap.exists()) {
           const rawName = (user.displayName || '').trim().slice(0, SCHEMA_LIMITS.DISPLAY_NAME_MAX);
@@ -115,9 +131,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         }
       }
 
+      if (cancelled) return;
+
       unsubscribeProfile = onSnapshot(
         userRef,
         (docSnap) => {
+          if (cancelled) return;
+          setConnectionError(null);
           if (!docSnap.exists()) {
             setProfile(null);
             setAccessDeniedReason('unregistered');
@@ -136,17 +156,30 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           setAuthReady(true);
         },
         (error) => {
+          if (cancelled) return;
           logFirestoreError(error, OperationType.GET, `users/${user.uid}`);
+          if (isFirestoreOfflineError(error)) {
+            setConnectionError(
+              'Não foi possível conectar ao servidor do banco de dados. Verifique sua internet e tente novamente.'
+            );
+          }
           setAuthReady(true);
         }
       );
     });
 
     return () => {
+      cancelled = true;
       unsubscribeAuth();
       if (unsubscribeProfile) unsubscribeProfile();
     };
-  }, []);
+  }, [retryTick]);
+
+  const retryConnection = () => {
+    setConnectionError(null);
+    setAuthReady(false);
+    setRetryTick((prev) => prev + 1);
+  };
 
   const signInWithCredentials = async (usernameOrEmail: string, password: string) => {
     const email = normalizeLoginIdentifier(usernameOrEmail);
@@ -182,6 +215,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         isGoogleUser,
         needsGoogleUsernameSetup,
         accessDeniedReason,
+        connectionError,
+        retryConnection,
         signInWithCredentials,
         signInWithGoogle,
         signOut,

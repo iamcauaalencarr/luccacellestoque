@@ -43,6 +43,8 @@ import {
   getDeviceTotalStock,
   PAYMENT_LABELS,
 } from '../utils/formatters';
+import { queuePublicCatalogSync, queuePublicStoreInfoSync } from './catalogService';
+import { deleteAllDevicePhotos } from './devicePhotoService';
 
 interface ActorContext {
   uid: string;
@@ -148,6 +150,18 @@ export async function createDevice(
     updatedAt: serverTimestamp(),
   });
 
+  queuePublicCatalogSync(batch, {
+    deviceId: deviceRef.id,
+    model,
+    storageGb,
+    batteryHealth,
+    color,
+    colorVariants: variants.length > 0 ? variants : undefined,
+    condition: input.condition,
+    price,
+    status: 'disponivel',
+  });
+
   const condLabel = input.condition === 'lacrado' ? 'Lacrado' : 'Seminovo';
   const colorAudit =
     positiveVariants.length > 0
@@ -233,6 +247,22 @@ export async function updateDevice(
       : color;
 
   batch.update(deviceRef, updatePayload);
+  if (existingDevice.status === 'disponivel') {
+    queuePublicCatalogSync(batch, {
+      deviceId: existingDevice.id,
+      model,
+      storageGb,
+      batteryHealth,
+      color,
+      colorVariants: variants.length > 0 ? variants : undefined,
+      condition: input.condition,
+      price,
+      status: 'disponivel',
+      hasRealPhotos: Boolean(existingDevice.hasRealPhotos),
+    });
+  } else {
+    queuePublicCatalogSync(batch, null, existingDevice.id);
+  }
   batch.set(
     auditRef,
     buildAuditPayload(
@@ -259,6 +289,7 @@ export async function deleteDevice(
   const batch = writeBatch(db);
 
   batch.delete(deviceRef);
+  queuePublicCatalogSync(batch, null, device.id);
   batch.set(
     auditRef,
     buildAuditPayload(
@@ -271,6 +302,7 @@ export async function deleteDevice(
 
   try {
     await batch.commit();
+    void deleteAllDevicePhotos(device.id);
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, `devices/${device.id}`);
   }
@@ -350,6 +382,19 @@ export async function reserveDevice(
       updatedAt: serverTimestamp(),
     });
 
+    queuePublicCatalogSync(batch, {
+      deviceId: input.device.id,
+      model: input.device.model,
+      storageGb: input.device.storageGb,
+      batteryHealth: 100,
+      color: nextPrimaryColor,
+      colorVariants: nextVariants,
+      condition: 'lacrado',
+      price: input.device.price,
+      status: 'disponivel',
+      hasRealPhotos: Boolean(input.device.hasRealPhotos),
+    });
+
     batch.set(splitRef, {
       model: clampString(formatDeviceModelName(input.device.model), SCHEMA_LIMITS.MODEL_MAX),
       storageGb: input.device.storageGb,
@@ -409,6 +454,8 @@ export async function reserveDevice(
     },
     updatedAt: serverTimestamp(),
   });
+
+  queuePublicCatalogSync(batch, null, input.device.id);
 
   const depositText = depositAmount ? ` · Sinal ${formatBRL(depositAmount)}` : '';
   batch.set(
@@ -504,6 +551,19 @@ export async function releaseReservation(
     status: 'disponivel',
     reservation: deleteField(),
     updatedAt: serverTimestamp(),
+  });
+
+  queuePublicCatalogSync(batch, {
+    deviceId: device.id,
+    model: device.model,
+    storageGb: device.storageGb,
+    batteryHealth: device.batteryHealth,
+    color: device.color,
+    colorVariants: device.colorVariants,
+    condition: device.condition,
+    price: device.price,
+    status: 'disponivel',
+    hasRealPhotos: Boolean(device.hasRealPhotos),
   });
 
   const customerInfo = device.reservation?.customerName
@@ -775,6 +835,23 @@ export async function registerSale(
 
   batch.update(deviceRef, deviceSaleUpdate);
 
+  if (nextStatus === 'disponivel') {
+    queuePublicCatalogSync(batch, {
+      deviceId: device.id,
+      model: device.model,
+      storageGb: device.storageGb,
+      batteryHealth: device.batteryHealth,
+      color: nextPrimaryColor,
+      colorVariants: nextVariants ?? device.colorVariants,
+      condition: device.condition,
+      price: device.price,
+      status: 'disponivel',
+      hasRealPhotos: Boolean(device.hasRealPhotos),
+    });
+  } else {
+    queuePublicCatalogSync(batch, null, device.id);
+  }
+
   if (tradeInDeviceRef && normalizedTradeIn) {
     batch.set(tradeInDeviceRef, {
       model: normalizedTradeIn.model,
@@ -793,6 +870,17 @@ export async function registerSale(
       createdBy: actor.uid,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
+    });
+
+    queuePublicCatalogSync(batch, {
+      deviceId: tradeInDeviceRef.id,
+      model: normalizedTradeIn.model,
+      storageGb: normalizedTradeIn.storageGb,
+      batteryHealth: normalizedTradeIn.batteryHealth,
+      color: normalizedTradeIn.color,
+      condition: 'seminovo',
+      price: normalizedTradeIn.resalePrice,
+      status: 'disponivel',
     });
   }
 
@@ -1154,6 +1242,8 @@ export async function saveStoreSettings(
   const storeDocument = clampString(input.storeDocument || '', SCHEMA_LIMITS.STORE_DOCUMENT_MAX);
   const storeAddress = clampString(input.storeAddress || '', SCHEMA_LIMITS.STORE_ADDRESS_MAX);
   const storePixKey = clampString(input.storePixKey || '', SCHEMA_LIMITS.STORE_PIX_MAX);
+  const storeInstagram = clampString(input.storeInstagram || '', SCHEMA_LIMITS.STORE_INSTAGRAM_MAX);
+  const storeHours = clampString(input.storeHours || '', SCHEMA_LIMITS.STORE_HOURS_MAX);
   const warrantyTerms = clampString(input.warrantyTerms || '', SCHEMA_LIMITS.WARRANTY_TERMS_MAX);
   const whatsappListFooter = clampString(
     input.whatsappListFooter || '',
@@ -1200,6 +1290,8 @@ export async function saveStoreSettings(
     storeDocument,
     storeAddress,
     storePixKey,
+    storeInstagram,
+    storeHours,
     defaultCondition: input.defaultCondition,
     defaultStorageGb,
     defaultPaymentMethod: input.defaultPaymentMethod,
@@ -1229,6 +1321,25 @@ export async function saveStoreSettings(
     labelPrefix: cleanPrefix,
     updatedBy: admin.uid,
     updatedAt: serverTimestamp(),
+  });
+
+  queuePublicStoreInfoSync(batch, {
+    ...input,
+    storeName,
+    storeTagline,
+    storePhone,
+    storeAddress,
+    storeInstagram,
+    storeHours,
+    warrantyDaysLacrado,
+    warrantyDaysSeminovo,
+    warrantyTerms,
+    whatsappListFooter,
+    cardFeeCalculationMode:
+      input.cardFeeCalculationMode === 'simple_markup'
+        ? 'simple_markup'
+        : 'infinitepay_repasse',
+    installmentRates,
   });
 
   batch.set(
